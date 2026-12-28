@@ -1,0 +1,48 @@
+<div align="center">
+
+<img src="app/src/main/res/drawable-nodpi/duckchess_logo.png" alt="duckchess logo" width="96" />
+
+# duckchess — Android Live Analyzer (`v3.0` · Native Stockfish Edition)
+
+**Trợ lý phân tích cờ vua thời gian thực sử dụng Native C++ Stockfish mới nhất theo kiến trúc DroidFish trên Android 7.0 – 16+**
+
+![Platform](https://img.shields.io/badge/Platform-Android%207.0--16%2B-3DDC84?style=flat-square&logo=android&logoColor=white)
+![Language](https://img.shields.io/badge/Kotlin-1.9%2B-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
+![Engine](https://img.shields.io/badge/Engine-Native%20Stockfish%20NNUE-black?style=flat-square)
+![Release](https://img.shields.io/badge/Version-v3.0-D9FF61?style=flat-square)
+
+</div>
+
+> [!NOTE]
+> **Phạm vi sử dụng:** Học tập, phân tích thế cờ, luyện khai cuộc và rèn tư duy chiến thuật. Không sử dụng để gian lận trong các ván đấu trực tuyến có xếp hạng.
+
+---
+
+## Điểm mới ở phiên bản `v3.0` (Kiến trúc Stockfish kiểu DroidFish)
+
+| Thành phần | Chi tiết kỹ thuật |
+| :--- | :--- |
+| **1. Chạy Stockfish Native C++ trực tiếp trên CPU** | • Biên dịch trực tiếp từ **`official-stockfish/Stockfish` (`master` mới nhất)** qua Android NDK (`COMP=ndk`, API 24+, hỗ trợ trang nhớ 16 KB Android 15/16+) cho **`arm64-v8a`**, **`armeabi-v7a`**, **`x86_64`**.<br>• Tự động chọn cặp nhị phân tối ưu phần cứng giống **DroidFish**: ưu tiên `libstockfish.so` (`DOTPROD` trên ARMv8.2+, `NEON` trên ARMv7, `SSE4.1+POPCNT` trên x86_64) và tự rơi về `libstockfish_nosimd.so` nếu CPU cũ không hỗ trợ.<br>• Không còn bị giới hạn RAM / OOM / timeout của WebView khi chạy mạng NNUE Full (~138 MB) và chạy đa luồng (tối đa 4 luồng phần cứng). |
+| **2. Tách mạng NNUE ngoài (`-DNNUE_EMBEDDING_OFF`) giống DroidFish** | • File thực thi native `libstockfish.so` chỉ nặng **~1–1.5 MB / ABI**, còn mạng NNUE dùng chung **1 bản duy nhất** (`nn-36f9fbc7c134.nnue`), tự giải nén an toàn 1 lần ra `filesDir/engine/` (kiểm tra SHA-256) và nạp qua UCI `setoption name EvalFile value ...`.<br>• Hoàn toàn tương thích `targetSdk 34` (SELinux W^X): file chạy đặt trong `jniLibs/<abi>/` (`nativeLibraryDir`), file dữ liệu `.nnue` đặt trong `filesDir/engine/`. |
+| **3. 2 gói phát hành linh hoạt từ CI** | • **`duckchess-3.0-droidfish-full.apk`**: đóng gói sẵn mạng NNUE dùng chung trong APK — cài xong dùng ngay **100% offline**.<br>• **`duckchess-3.0-native-lite.apk` (~8 MB)**: cài siêu nhẹ, chạy tạm SF19 Lite WASM và tự tải/kiểm tra SHA-256 mạng NNUE về `filesDir/engine/` + kiểm thử tương thích `go nodes 1` trước khi kích hoạt. |
+| **4. Giữ nguyên toàn bộ tính năng & bảo mật `v2.4–v2.5`** | • Chế độ **Chơi Ngay Trong App** (Google/Apple 2FA mượt, tự xóa cookie SSO, `FLAG_SECURE`) và **Khung Nổi Ngoài App** (Android 12–16+).<br>• Nhận diện Lichess ô-liu, tàn cuộc 2 Vua, quân phong cấp `=Q/=N/=R/=B`, **45+ Khai cuộc** (Alien Gambit, London, Stafford...). |
+
+---
+
+## Tự build từ mã nguồn
+
+Yêu cầu: **JDK 17–21**, **Android SDK (`compileSdk 35`)** và **Android NDK r27+** (`sdkmanager "ndk;27.2.12479018"`).
+
+```bash
+# 1. Biên dịch Stockfish C++ mới nhất cho arm64-v8a, armeabi-v7a, x86_64 (-DNNUE_EMBEDDING_OFF)
+#    và tải + kiểm tra SHA-256 mạng NNUE mặc định (BUNDLE_NNUE=1: Full offline; BUNDLE_NNUE=0: Lite)
+chmod +x ./scripts/build-native-stockfish.sh
+BUNDLE_NNUE=1 ./scripts/build-native-stockfish.sh
+
+# 2. Chạy bộ kiểm thử JUnit
+chmod +x ./gradlew
+./gradlew testDebugUnitTest
+
+# 3. Đóng gói APK Release
+./gradlew assembleRelease
+```

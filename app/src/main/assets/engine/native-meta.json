@@ -1,0 +1,9 @@
+{
+  "engineName": "Stockfish dev-20261228-2d917461",
+  "commit": "2d917461",
+  "nnueFile": "nn-36f9fbc7c134.nnue",
+  "nnuePrefixSha256": "36f9fbc7c134",
+  "nnueFullSha256": "36f9fbc7c134e5ab557ab187d80c688d64079380a2994bc875cd9733206df261",
+  "nnueSizeBytes": 138360528,
+  "nnueEmbedded": false
+}

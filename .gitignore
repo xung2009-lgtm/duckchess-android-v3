@@ -1,0 +1,36 @@
+# Gradle & Android Studio
+.gradle/
+build/
+**/build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Signing keys & secrets (never commit to public repository)
+keystore.properties
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.pk8
+.env
+.env.*
+
+# Compiled packages
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Native Stockfish binaries & external NNUE net (built by scripts/build-native-stockfish.sh or CI)
+app/src/main/jniLibs/**/*.so
+app/src/main/assets/nnue/*.nnue
+
+# OS files
+.DS_Store
+Thumbs.db
