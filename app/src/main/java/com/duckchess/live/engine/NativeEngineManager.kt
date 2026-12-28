@@ -280,7 +280,6 @@ object NativeEngineManager {
             if (!dir.exists() && !dir.mkdirs()) return null
 
             val target = File(dir, meta.nnueFile)
-            val expectedHash = meta.nnueFullSha256.ifEmpty { meta.nnuePrefixSha256 }
 
             // If file already sits on disk without marker (e.g. previous marker cleanup), verify it directly.
             if (target.isFile && target.length() >= MIN_VALID_NNUE_BYTES) {

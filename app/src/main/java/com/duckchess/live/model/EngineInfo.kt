@@ -74,7 +74,8 @@ object EngineInfoRepository {
             version.isNotEmpty() -> "SF$version"
             else -> ""
         }
-        val isFallback = !isNative && upper.contains("ASM")
+        val isFallback = !isNative && !upper.contains("WASM") &&
+            (upper.contains("ASM.JS") || Regex("\\bASM\\b").containsMatchIn(upper))
         val cleanSimd = simdTag.trim()
         val cleanNnue = nnueName.trim().removeSuffix(".nnue")
         val label = when {

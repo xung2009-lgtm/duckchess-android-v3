@@ -57,7 +57,7 @@ class FloatingHudView(
     private val bubbleRoot: LinearLayout
     private lateinit var quickPanel: LinearLayout
     private val engineText: TextView
-    private lateinit var quickEngineInfoText: TextView
+    private val quickEngineInfoText: TextView
     private val summaryText: TextView
     private val statusText: TextView
     private val eloLabel: TextView
