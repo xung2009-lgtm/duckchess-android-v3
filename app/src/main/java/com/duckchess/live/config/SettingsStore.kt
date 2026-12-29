@@ -2,6 +2,7 @@ package com.duckchess.live.config
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.duckchess.live.model.EloScale
 import com.duckchess.live.model.LiveSettings
 import com.duckchess.live.model.LiveStateRepository
 import com.duckchess.live.security.UrlSecurityValidator
@@ -22,12 +23,23 @@ class SettingsStore private constructor(context: Context) {
         private set
 
     private fun load(): LiveSettings {
-        val rawElo = prefs.getInt(KEY_ELO, 3200).coerceIn(1320, 3200)
+        val rawStoredElo = prefs.getInt(KEY_ELO, 3200)
+        val resolvedRawElo = if (!prefs.getBoolean(KEY_ELO_3170_MIGRATED, false)) {
+            val fixed = if (rawStoredElo == EloScale.LEGACY_STUCK_MAX_ELO) 3200 else rawStoredElo
+            prefs.edit()
+                .putBoolean(KEY_ELO_3170_MIGRATED, true)
+                .putInt(KEY_ELO, fixed)
+                .apply()
+            fixed
+        } else {
+            rawStoredElo
+        }
+        val rawElo = resolvedRawElo.coerceIn(EloScale.MIN_ELO, 3200)
         val rawStoredUrl = prefs.getString(KEY_IN_APP_URL, DEFAULT_IN_APP_URL)
         val safeUrl = UrlSecurityValidator.sanitizeUserChessUrl(rawStoredUrl)?.persistedSafeUrl
             ?: DEFAULT_IN_APP_URL
         return LiveSettings(
-            elo = if (rawElo >= 3200) null else rawElo.coerceIn(1320, 3190),
+            elo = if (rawElo >= 3200) null else rawElo.coerceIn(EloScale.MIN_ELO, EloScale.MAX_LIMITED_ELO),
             movetimeMs = prefs.getInt(KEY_MOVETIME_MS, 400).coerceIn(100, 30_000),
             moveCount = prefs.getInt(KEY_MOVE_COUNT, 3).coerceIn(1, 4),
             whiteOpeningKey = prefs.getString(KEY_WHITE_OPENING, "") ?: "",
@@ -73,6 +85,7 @@ class SettingsStore private constructor(context: Context) {
 
     companion object {
         private const val KEY_ELO = "analysis_elo"
+        private const val KEY_ELO_3170_MIGRATED = "analysis_elo_3170_migrated"
         private const val KEY_MOVETIME_MS = "analysis_movetime_ms"
         private const val KEY_MOVE_COUNT = "display_move_count"
         private const val KEY_WHITE_OPENING = "opening_white"

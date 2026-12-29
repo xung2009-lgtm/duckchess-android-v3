@@ -104,6 +104,42 @@ data class NormalizedRect(
     fun height(): Float = (bottom - top).coerceAtLeast(0f)
 }
 
+/**
+ * SeekBar mapping for Stockfish strength:
+ * - progress 0..37 -> 1320..3170 (step 50)
+ * - progress 38    -> 3190 (Stockfish's maximum UCI_LimitStrength UCI_Elo)
+ * - progress 39    -> null (Unrestricted full strength: UCI_LimitStrength = false)
+ */
+object EloScale {
+    const val MIN_ELO = 1320
+    const val MAX_LIMITED_ELO = 3190
+    const val STEP = 50
+    const val LEGACY_STUCK_MAX_ELO = 3170
+    const val STEP_3170 = (LEGACY_STUCK_MAX_ELO - MIN_ELO) / STEP
+    const val STEP_3190 = STEP_3170 + 1
+    const val MAX_PROGRESS = STEP_3190 + 1
+
+    fun eloForProgress(progress: Int): Int? {
+        val p = progress.coerceIn(0, MAX_PROGRESS)
+        return when {
+            p >= MAX_PROGRESS -> null
+            p == STEP_3190 -> MAX_LIMITED_ELO
+            else -> (MIN_ELO + p * STEP).coerceIn(MIN_ELO, MAX_LIMITED_ELO)
+        }
+    }
+
+    fun progressForElo(elo: Int?): Int {
+        if (elo == null) return MAX_PROGRESS
+        return when {
+            elo >= MAX_LIMITED_ELO -> STEP_3190
+            elo <= MIN_ELO -> 0
+            else -> ((elo - MIN_ELO) / STEP).coerceIn(0, STEP_3170)
+        }
+    }
+
+    fun formatLabel(elo: Int?): String = if (elo == null) "Tối đa (~3600+)" else "$elo"
+}
+
 data class LiveSettings(
     val elo: Int? = null, // null = Max strength, else 1320..3190
     val movetimeMs: Int = 400,

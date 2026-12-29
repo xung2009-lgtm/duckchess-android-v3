@@ -1,6 +1,7 @@
 package com.duckchess.live
 
 import com.duckchess.live.engine.EngineUpdateManager
+import com.duckchess.live.model.EloScale
 import com.duckchess.live.model.EngineInfoRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -85,5 +86,24 @@ class EngineUpdateTest {
             "blob: out of memory | stream: startup timeout 90s",
             EngineInfoRepository.current.fallbackReason
         )
+    }
+
+    @Test
+    fun eloScaleReachesMaxUnrestrictedStrengthAndFullRange() {
+        assertEquals(1320, EloScale.eloForProgress(0))
+        assertEquals(3170, EloScale.eloForProgress(EloScale.STEP_3170))
+        assertEquals(3190, EloScale.eloForProgress(EloScale.STEP_3190))
+        assertNull(EloScale.eloForProgress(EloScale.MAX_PROGRESS))
+        assertEquals(EloScale.MAX_PROGRESS, EloScale.progressForElo(null))
+        assertEquals(EloScale.STEP_3190, EloScale.progressForElo(3190))
+        assertEquals(EloScale.STEP_3170, EloScale.progressForElo(3170))
+        assertEquals(0, EloScale.progressForElo(1320))
+        assertEquals("Tối đa (~3600+)", EloScale.formatLabel(null))
+        assertEquals("3190", EloScale.formatLabel(3190))
+
+        for (p in 0..EloScale.MAX_PROGRESS) {
+            val mappedElo = EloScale.eloForProgress(p)
+            assertEquals("Round-trip mismatch at progress=$p", p, EloScale.progressForElo(mappedElo))
+        }
     }
 }

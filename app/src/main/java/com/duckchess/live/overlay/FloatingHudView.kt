@@ -23,6 +23,7 @@ import com.duckchess.live.chess.OpeningBook
 import com.duckchess.live.chess.OpeningEntry
 import com.duckchess.live.config.SettingsStore
 import com.duckchess.live.engine.EngineUpdateManager
+import com.duckchess.live.model.EloScale
 import com.duckchess.live.model.EngineInfoRepository
 import com.duckchess.live.model.LiveStatusSnapshot
 import com.duckchess.live.model.NormalizedRect
@@ -210,15 +211,13 @@ class FloatingHudView(
         quickPanel.addView(eloRow)
 
         val initSettings = settingsStore.settings
-        val initProgress = ((initSettings.elo ?: 3200) - 1320) / 50
-        eloLabel.text = if (initSettings.elo == null) "Tối đa" else "${initSettings.elo}"
+        eloLabel.text = EloScale.formatLabel(initSettings.elo)
         eloSeek = SeekBar(context).apply {
-            max = (3200 - 1320) / 50
-            progress = initProgress.coerceIn(0, max)
+            max = EloScale.MAX_PROGRESS
+            progress = EloScale.progressForElo(initSettings.elo)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                    val v = 1320 + p * 50
-                    eloLabel.text = if (v >= 3200) "Tối đa" else "$v"
+                    eloLabel.text = EloScale.formatLabel(EloScale.eloForProgress(p))
                 }
 
                 override fun onStartTrackingTouch(sb: SeekBar?) {
@@ -228,9 +227,8 @@ class FloatingHudView(
                 override fun onStopTrackingTouch(sb: SeekBar?) {
                     isTrackingEloSeek = false
                     val p = sb?.progress ?: return
-                    val v = 1320 + p * 50
-                    val nextElo = if (v >= 3200) null else v.coerceIn(1320, 3190)
-                    eloLabel.text = if (nextElo == null) "Tối đa" else "$nextElo"
+                    val nextElo = EloScale.eloForProgress(p)
+                    eloLabel.text = EloScale.formatLabel(nextElo)
                     if (settingsStore.settings.elo != nextElo) {
                         settingsStore.update { it.copy(elo = nextElo) }
                     }
@@ -391,9 +389,8 @@ class FloatingHudView(
 
         val cfg = settingsStore.settings
         if (!isTrackingEloSeek) {
-            val eloVal = cfg.elo ?: 3200
-            eloLabel.text = if (cfg.elo == null) "Tối đa" else "$eloVal"
-            val targetProg = ((eloVal - 1320) / 50).coerceIn(0, eloSeek.max)
+            eloLabel.text = EloScale.formatLabel(cfg.elo)
+            val targetProg = EloScale.progressForElo(cfg.elo)
             if (eloSeek.progress != targetProg) eloSeek.progress = targetProg
         }
         if (arrowsCb.isChecked != cfg.showOverlayArrows) arrowsCb.isChecked = cfg.showOverlayArrows

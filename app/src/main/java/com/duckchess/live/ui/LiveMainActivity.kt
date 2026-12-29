@@ -38,6 +38,7 @@ import com.duckchess.live.chess.OpeningEntry
 import com.duckchess.live.config.SettingsStore
 import com.duckchess.live.engine.EngineUpdateManager
 import com.duckchess.live.engine.NativeEngineManager
+import com.duckchess.live.model.EloScale
 import com.duckchess.live.model.EngineInfoRepository
 import com.duckchess.live.model.LiveStateListener
 import com.duckchess.live.model.LiveStateRepository
@@ -132,9 +133,9 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
         return try {
             @Suppress("DEPRECATION")
             val raw = packageManager.getPackageInfo(packageName, 0).versionName
-            raw?.trim()?.removePrefix("v")?.removePrefix("V")?.takeIf { it.isNotEmpty() } ?: "3.0"
+            raw?.trim()?.removePrefix("v")?.removePrefix("V")?.takeIf { it.isNotEmpty() } ?: "3.0.1"
         } catch (_: Throwable) {
-            "3.0"
+            "3.0.1"
         }
     }
 
@@ -148,9 +149,8 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
     private fun syncControlsFromSettings() {
         val cur = settingsStore.settings
         if (!isTrackingEloSeek) {
-            val eloVal = cur.elo ?: 3200
-            eloLabel.text = if (cur.elo == null) "Tối đa" else "$eloVal"
-            val targetProg = ((eloVal - 1320) / 50).coerceIn(0, eloSeek.max)
+            eloLabel.text = EloScale.formatLabel(cur.elo)
+            val targetProg = EloScale.progressForElo(cur.elo)
             if (eloSeek.progress != targetProg) eloSeek.progress = targetProg
         }
 
@@ -367,15 +367,13 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
         teachCard.addView(engineInfoLabel)
 
         val cur = settingsStore.settings
-        val initElo = cur.elo ?: 3200
-        eloLabel.text = if (cur.elo == null) "Tối đa" else "$initElo"
+        eloLabel.text = EloScale.formatLabel(cur.elo)
         eloSeek = SeekBar(this).apply {
-            max = (3200 - 1320) / 50
-            progress = ((initElo - 1320) / 50).coerceIn(0, max)
+            max = EloScale.MAX_PROGRESS
+            progress = EloScale.progressForElo(cur.elo)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                    val v = 1320 + p * 50
-                    eloLabel.text = if (v >= 3200) "Tối đa" else "$v"
+                    eloLabel.text = EloScale.formatLabel(EloScale.eloForProgress(p))
                 }
 
                 override fun onStartTrackingTouch(sb: SeekBar?) {
@@ -385,9 +383,8 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
                 override fun onStopTrackingTouch(sb: SeekBar?) {
                     isTrackingEloSeek = false
                     val p = sb?.progress ?: return
-                    val v = 1320 + p * 50
-                    val nextElo = if (v >= 3200) null else v.coerceIn(1320, 3190)
-                    eloLabel.text = if (nextElo == null) "Tối đa" else "$nextElo"
+                    val nextElo = EloScale.eloForProgress(p)
+                    eloLabel.text = EloScale.formatLabel(nextElo)
                     if (settingsStore.settings.elo != nextElo) {
                         settingsStore.update { it.copy(elo = nextElo) }
                     }

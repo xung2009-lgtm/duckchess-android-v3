@@ -501,6 +501,7 @@ class StockfishUciEngine(private val context: Context) {
         if (elo != configuredElo) {
             if (elo == null) {
                 sendCommand("setoption name UCI_LimitStrength value false")
+                sendCommand("setoption name Skill Level value 20")
             } else {
                 val clamped = elo.coerceIn(1320, 3190)
                 sendCommand("setoption name UCI_LimitStrength value true")
