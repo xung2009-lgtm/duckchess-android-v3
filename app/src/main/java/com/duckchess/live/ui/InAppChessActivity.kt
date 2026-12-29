@@ -2192,8 +2192,15 @@ class InAppChessActivity : AppCompatActivity(), SettingsListener {
         val isPlayerTurn = pos.whiteToMove == playerIsWhite
 
         val openingKey = if (pos.whiteToMove) cfg.whiteOpeningKey else cfg.blackOpeningKey
-        val movetime = if (isPlayerTurn) cfg.movetimeMs else min(cfg.movetimeMs, 140)
-        val multipv = if (isPlayerTurn) cfg.moveCount else 1
+        val searchParams = OpeningBook.recommendedSearchParams(
+            pos = pos,
+            openingKey = openingKey,
+            userMovetimeMs = cfg.movetimeMs,
+            userMoveCount = cfg.moveCount,
+            isPlayerTurn = isPlayerTurn
+        )
+        val movetime = searchParams.movetimeMs
+        val multipv = searchParams.multipv
 
         stockfish.analyzeAsync(pos, movetime, multipv, cfg.elo) { rawSnap ->
             if (myGen != engineReqGen.get() || modalOccludedActive || gameTracker.position.toFen() != expectedFen) {

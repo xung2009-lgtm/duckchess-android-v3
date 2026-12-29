@@ -4,6 +4,8 @@ import com.duckchess.live.chess.ChessPosition
 import com.duckchess.live.chess.GameStateTracker
 import com.duckchess.live.chess.OpeningBook
 import com.duckchess.live.engine.FallbackTacticalEngine
+import com.duckchess.live.model.EvalScore
+import com.duckchess.live.model.EvalType
 import com.duckchess.live.model.LiveSettings
 import com.duckchess.live.model.LiveStatusSnapshot
 import com.duckchess.live.model.MoveCategory
@@ -767,6 +769,32 @@ class VisionPipelineTest {
             assertEquals("g5f7", forcedSac[0].move)
             assertEquals(MoveCategory.BRILLIANT, forcedSac[0].category)
         }
+
+        // 5. Off-book dynamic post-sacrifice traps:
+        // 5a. Off-book 7...e6 8.Bc4 c5 9.Ne5+ Ke7?? (reach off-book Ke7 fork pattern by shifting rook/king or e5+Ke7)
+        val forkPos = ChessPosition.fromFen("rnbq1b1r/pp2k1p1/4pn1p/3pN3/2BP4/8/PPP2PPP/R1BQK2R w KQ - 0 10")!!
+        val ng6Fork = OpeningBook.applyOpeningPreference(forkPos, dummyEngineSuggestions(forkPos), "alien_gambit")
+        assertEquals(1, ng6Fork.size)
+        assertEquals("e5g6", ng6Fork[0].move)
+
+        // 5b. Off-book 7...Bg4-like Bishop pin broken by 8.Ne5+! (even from non-book pawn structure)
+        val offBookBg4 = ChessPosition.fromFen("rn1q1b1r/pp2pkp1/2p2n1p/8/3P2b1/3B1N2/PPP2PPP/R1BQ1RK1 w - - 0 9")!!
+        val breakPin = OpeningBook.applyOpeningPreference(offBookBg4, dummyEngineSuggestions(offBookBg4), "alien_gambit")
+        assertEquals(1, breakPin.size)
+        assertEquals("f3e5", breakPin[0].move)
+
+        // 5c. Forced checkmate from Stockfish is NEVER suppressed by book or Alien focus
+        val matePos = ChessPosition.fromFen("r2q1rk1/pp3p1p/2p1pnp1/4N3/3P4/3Q4/PPP2PPP/R1B1R1K1 w - - 0 12")!!
+        val forcedMate = OpeningBook.applyOpeningPreference(
+            matePos,
+            listOf(
+                MoveSuggestion("d3g6", "Qxg6+", MoveCategory.BRILLIANT, EvalScore(EvalType.MATE, 2), depth = 18),
+                MoveSuggestion("c1f4", "Bf4", MoveCategory.GOOD, EvalScore(EvalType.CP, 120), depth = 18)
+            ),
+            "alien_gambit"
+        )
+        assertEquals(1, forcedMate.size)
+        assertEquals("d3g6", forcedMate[0].move)
     }
 
     @Test
