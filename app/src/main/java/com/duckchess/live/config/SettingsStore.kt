@@ -3,6 +3,7 @@ package com.duckchess.live.config
 import android.content.Context
 import android.content.SharedPreferences
 import com.duckchess.live.model.EloScale
+import com.duckchess.live.model.EngineKind
 import com.duckchess.live.model.LiveSettings
 import com.duckchess.live.model.LiveStateRepository
 import com.duckchess.live.security.UrlSecurityValidator
@@ -40,6 +41,8 @@ class SettingsStore private constructor(context: Context) {
             ?: DEFAULT_IN_APP_URL
         return LiveSettings(
             elo = if (rawElo >= 3200) null else rawElo.coerceIn(EloScale.MIN_ELO, EloScale.MAX_LIMITED_ELO),
+            engineKind = EngineKind.fromId(prefs.getString(KEY_ENGINE_KIND, EngineKind.STOCKFISH.id)),
+            humanElo = ((prefs.getInt(KEY_HUMAN_ELO, 1500) - 1100) / 100).coerceIn(0, 8) * 100 + 1100,
             movetimeMs = prefs.getInt(KEY_MOVETIME_MS, 400).coerceIn(100, 30_000),
             moveCount = prefs.getInt(KEY_MOVE_COUNT, 3).coerceIn(1, 4),
             whiteOpeningKey = prefs.getString(KEY_WHITE_OPENING, "") ?: "",
@@ -59,6 +62,8 @@ class SettingsStore private constructor(context: Context) {
         settings = next
         prefs.edit()
             .putInt(KEY_ELO, next.elo ?: 3200)
+            .putString(KEY_ENGINE_KIND, next.engineKind.id)
+            .putInt(KEY_HUMAN_ELO, next.humanElo.coerceIn(1100, 1900))
             .putInt(KEY_MOVETIME_MS, next.movetimeMs)
             .putInt(KEY_MOVE_COUNT, next.moveCount)
             .putString(KEY_WHITE_OPENING, next.whiteOpeningKey)
@@ -86,6 +91,8 @@ class SettingsStore private constructor(context: Context) {
     companion object {
         private const val KEY_ELO = "analysis_elo"
         private const val KEY_ELO_3170_MIGRATED = "analysis_elo_3170_migrated"
+        private const val KEY_ENGINE_KIND = "analysis_engine_kind"
+        private const val KEY_HUMAN_ELO = "analysis_human_elo"
         private const val KEY_MOVETIME_MS = "analysis_movetime_ms"
         private const val KEY_MOVE_COUNT = "display_move_count"
         private const val KEY_WHITE_OPENING = "opening_white"

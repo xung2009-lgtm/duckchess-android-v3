@@ -2,6 +2,31 @@ package com.duckchess.live.model
 
 import java.util.concurrent.CopyOnWriteArrayList
 
+/**
+ * Selectable analysis personalities backed by the same on-device native engine:
+ * - STOCKFISH: full-strength NNUE search (unchanged v3.0 behaviour)
+ * - MAIA:      human-like policy ranking (predicts what a player of [humanElo] would play)
+ * - ALLIE:     human-aligned policy + shallow tactical search guard (hybrid)
+ */
+enum class EngineKind(val id: String, val title: String, val description: String) {
+    STOCKFISH("stockfish", "Stockfish 19 NNUE", "Phân tích mạnh nhất, chính xác tuyệt đối"),
+    MAIA("maia", "Maia · Human-like", "Dự đoán nước đi tự nhiên của người chơi 1100–1900 Elo"),
+    ALLIE("allie", "Allie · Human-aligned", "Phong cách người + kiểm tra chiến thuật ngắn");
+
+    fun modelLabel(humanElo: Int): String {
+        val band = ((humanElo - 1100) / 100).coerceIn(0, 8) * 100 + 1100
+        return when (this) {
+            STOCKFISH -> "Stockfish"
+            MAIA -> "Maia-$band"
+            ALLIE -> "Allie-$band"
+        }
+    }
+
+    companion object {
+        fun fromId(raw: String?): EngineKind = values().firstOrNull { it.id == raw } ?: STOCKFISH
+    }
+}
+
 enum class MoveCategory(val wireName: String) {
     BRILLIANT("brilliant"),
     BEST("best"),
@@ -141,7 +166,9 @@ object EloScale {
 }
 
 data class LiveSettings(
-    val elo: Int? = null, // null = Max strength, else 1320..3190
+    val elo: Int? = null, // null = Max strength, else 1320..3190 (Stockfish strength)
+    val engineKind: EngineKind = EngineKind.STOCKFISH,
+    val humanElo: Int = 1500, // 1100..1900 step 100 (Maia / Allie human style)
     val movetimeMs: Int = 400,
     val moveCount: Int = 3,
     val whiteOpeningKey: String = "",
@@ -154,6 +181,8 @@ data class LiveSettings(
     fun requiresEngineReanalysis(previous: LiveSettings?): Boolean {
         if (previous == null) return true
         return elo != previous.elo ||
+            engineKind != previous.engineKind ||
+            humanElo != previous.humanElo ||
             movetimeMs != previous.movetimeMs ||
             moveCount != previous.moveCount ||
             whiteOpeningKey != previous.whiteOpeningKey ||

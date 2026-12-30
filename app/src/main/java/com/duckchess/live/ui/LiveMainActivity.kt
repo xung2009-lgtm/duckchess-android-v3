@@ -40,6 +40,7 @@ import com.duckchess.live.engine.EngineUpdateManager
 import com.duckchess.live.engine.NativeEngineManager
 import com.duckchess.live.model.EloScale
 import com.duckchess.live.model.EngineInfoRepository
+import com.duckchess.live.model.EngineKind
 import com.duckchess.live.model.LiveStateListener
 import com.duckchess.live.model.LiveStateRepository
 import com.duckchess.live.model.LiveStatusSnapshot
@@ -71,10 +72,16 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
     private lateinit var previewBoard: ChessPreviewView
     private lateinit var eloLabel: TextView
     private lateinit var eloSeek: SeekBar
+    private lateinit var engineSpinner: Spinner
+    private lateinit var eloHeaderLabel: TextView
+    private lateinit var humanEloRow: LinearLayout
+    private lateinit var humanEloLabel: TextView
+    private lateinit var humanEloSeek: SeekBar
     private lateinit var engineInfoLabel: TextView
     private lateinit var whiteSpinner: Spinner
     private lateinit var blackSpinner: Spinner
     private var isTrackingEloSeek = false
+    private var isSyncingControls = false
     private val engineInfoListener: (EngineInfoRepository.EngineInfo) -> Unit = {
         runOnUiThread {
             if (!isFinishing && !isDestroyed) {
@@ -148,17 +155,34 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
 
     private fun syncControlsFromSettings() {
         val cur = settingsStore.settings
+        isSyncingControls = true
         if (!isTrackingEloSeek) {
             eloLabel.text = EloScale.formatLabel(cur.elo)
             val targetProg = EloScale.progressForElo(cur.elo)
             if (eloSeek.progress != targetProg) eloSeek.progress = targetProg
         }
+        val kindIdx = EngineKind.values().indexOf(cur.engineKind).coerceAtLeast(0)
+        if (engineSpinner.selectedItemPosition != kindIdx) engineSpinner.setSelection(kindIdx, false)
+        updateHumanEloVisibility(cur.engineKind, cur.humanElo)
+        val humanProg = ((cur.humanElo - 1100) / 100).coerceIn(0, 8)
+        if (humanEloSeek.progress != humanProg) humanEloSeek.progress = humanProg
 
         val wIdx = OpeningBook.WHITE_OPENINGS.indexOfFirst { it.key == cur.whiteOpeningKey }.coerceAtLeast(0)
         if (whiteSpinner.selectedItemPosition != wIdx) whiteSpinner.setSelection(wIdx, false)
 
         val bIdx = OpeningBook.BLACK_OPENINGS.indexOfFirst { it.key == cur.blackOpeningKey }.coerceAtLeast(0)
         if (blackSpinner.selectedItemPosition != bIdx) blackSpinner.setSelection(bIdx, false)
+        isSyncingControls = false
+    }
+
+    private fun updateHumanEloVisibility(kind: EngineKind, humanElo: Int) {
+        humanEloRow.visibility = if (kind == EngineKind.STOCKFISH) View.GONE else View.VISIBLE
+        humanEloLabel.text = "ELO PHONG CÁCH ${kind.modelLabel(humanElo)} (1100–1900)"
+        eloHeaderLabel.text = if (kind == EngineKind.STOCKFISH) {
+            "MỨC ELO GIẢNG DẠY"
+        } else {
+            "ELO NỀN STOCKFISH (SỨC MẠNH ỨNG VIÊN)"
+        }
     }
 
     override fun onPause() {
@@ -341,15 +365,67 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
         ))
         root.addView(boardCard)
 
-        // Teaching Elo & Opening Card
+        // Engine selector + Teaching Elo & Opening Card
         val teachCard = makeCard()
-        val eloHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        eloHeader.addView(TextView(this).apply {
-            text = "MỨC ELO GIẢNG DẠY"
+        teachCard.addView(makeLabel("CHỌN ENGINE PHÂN TÍCH"))
+        engineSpinner = Spinner(this).apply {
+            val kinds = EngineKind.values()
+            adapter = ArrayAdapter(
+                this@LiveMainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                kinds.map { "${it.title} — ${it.description}" }
+            )
+            setSelection(kinds.indexOf(settingsStore.settings.engineKind).coerceAtLeast(0), false)
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                    if (isSyncingControls) return
+                    val nextKind = EngineKind.values()[pos]
+                    settingsStore.update { it.copy(engineKind = nextKind) }
+                    updateHumanEloVisibility(nextKind, settingsStore.settings.humanElo)
+                }
+                override fun onNothingSelected(p: AdapterView<*>?) {}
+            }
+        }
+        teachCard.addView(engineSpinner)
+
+        humanEloRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (settingsStore.settings.engineKind == EngineKind.STOCKFISH) View.GONE else View.VISIBLE
+        }
+        humanEloLabel = TextView(this).apply {
             setTextColor(Color.parseColor("#8FA17D"))
             textSize = 11f
             setTypeface(null, Typeface.BOLD)
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        humanEloSeek = SeekBar(this).apply {
+            max = 8
+            progress = ((settingsStore.settings.humanElo - 1100) / 100).coerceIn(0, 8)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (fromUser) {
+                        humanEloLabel.text = "ELO PHONG CÁCH ${EngineKind.values()[engineSpinner.selectedItemPosition].modelLabel(1100 + p * 100)} (1100–1900)"
+                    }
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    val nextElo = 1100 + (sb?.progress ?: 8) * 100
+                    settingsStore.update { it.copy(humanElo = nextElo) }
+                    updateHumanEloVisibility(settingsStore.settings.engineKind, nextElo)
+                }
+            })
+        }
+        humanEloRow.addView(humanEloLabel)
+        humanEloRow.addView(humanEloSeek)
+        teachCard.addView(humanEloRow)
+        updateHumanEloVisibility(settingsStore.settings.engineKind, settingsStore.settings.humanElo)
+
+        val eloHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        eloHeaderLabel = TextView(this).apply {
+            setTextColor(Color.parseColor("#8FA17D"))
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+        }
+        eloHeader.addView(eloHeaderLabel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         eloLabel = TextView(this).apply {
             setTextColor(Color.parseColor("#D9FF61"))
             textSize = 13f
@@ -495,6 +571,37 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
             setPadding(dp(18), dp(14), dp(18), dp(8))
             setBackgroundColor(Color.parseColor("#171B14"))
         }
+
+        val engineKinds = EngineKind.values()
+        box.addView(makeLabel("CHỌN ENGINE PHÂN TÍCH"))
+        val dialogEngineSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@LiveMainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                engineKinds.map { "${it.title} — ${it.description}" }
+            )
+            setSelection(engineKinds.indexOf(cfg.engineKind).coerceAtLeast(0))
+        }
+        box.addView(dialogEngineSpinner)
+
+        val humanEloOptions = (1100..1900 step 100).toList()
+        box.addView(makeLabel("ELO PHONG CÁCH MAIA / ALLIE"))
+        val dialogHumanEloSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@LiveMainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                humanEloOptions.map { "$it Elo" }
+            )
+            setSelection(humanEloOptions.indexOf(cfg.humanElo).coerceAtLeast(4))
+        }
+        box.addView(dialogHumanEloSpinner)
+        dialogEngineSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                dialogHumanEloSpinner.visibility = if (engineKinds[pos] == EngineKind.STOCKFISH) View.GONE else View.VISIBLE
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+        dialogHumanEloSpinner.visibility = if (cfg.engineKind == EngineKind.STOCKFISH) View.GONE else View.VISIBLE
 
         val timeOptions = listOf(
             "0.2 giây (Siêu nhanh)" to 200,
@@ -751,6 +858,8 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
             .setPositiveButton("Lưu") { _, _ ->
                 settingsStore.update {
                     it.copy(
+                        engineKind = engineKinds[dialogEngineSpinner.selectedItemPosition.coerceIn(0, engineKinds.lastIndex)],
+                        humanElo = humanEloOptions[dialogHumanEloSpinner.selectedItemPosition.coerceIn(0, humanEloOptions.lastIndex)],
                         movetimeMs = timeOptions[timeSpinner.selectedItemPosition].second,
                         moveCount = countOptions[countSpinner.selectedItemPosition].second,
                         showOverlayArrows = arrowsCb.isChecked,

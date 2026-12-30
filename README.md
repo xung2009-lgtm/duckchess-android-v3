@@ -2,7 +2,7 @@
 
 <img src="app/src/main/res/drawable-nodpi/duckchess_logo.png" alt="duckchess logo" width="96" />
 
-# duckchess — Android Live Analyzer (`v3.0` · Native Stockfish Edition)
+# duckchess — Android Live Analyzer (`v3.0.3` · Stockfish + Maia + Allie)
 
 **Trợ lý phân tích cờ vua thời gian thực sử dụng Native C++ Stockfish mới nhất theo kiến trúc DroidFish trên Android 7.0 – 16+**
 
@@ -15,6 +15,18 @@
 
 > [!NOTE]
 > **Phạm vi sử dụng:** Học tập, phân tích thế cờ, luyện khai cuộc và rèn tư duy chiến thuật. Không sử dụng để gian lận trong các ván đấu trực tuyến có xếp hạng.
+
+---
+
+## Điểm mới ở phiên bản `v3.0.3` (3 Engine lựa chọn: Stockfish · Maia · Allie)
+
+| Engine | Hành vi | Cấu hình |
+| :--- | :--- | :--- |
+| **Stockfish 19 NNUE** | Tìm nước mạnh nhất tuyệt đối (giữ nguyên v3.0–v3.0.2). | Elo 1320..3190 / Tối đa |
+| **Maia (`Maia-1100` … `Maia-1900`)** | Chính sách *người chơi*: xếp hạng các ứng viên MultiPV theo sở thích tự nhiên (phát triển quân, nhập thành, ăn quân đơn giản, chiếu) với nhiệt độ phụ thuộc Elo — càng thấp càng dễ chọn nước sai lầm như con người. Đánh giá vẫn lấy từ Stockfish NNUE. | Thanh **ELO PHONG CÁCH** 1100–1900 (bước 100) |
+| **Allie (`Allie-1100` … `Allie-1900`)** | *Human-aligned + một chút tìm kiếm*: kết hợp xu hướng người với `-gap/130` từ MultiPV và **lọc sai lầm** (loại ứng viên thua quá ~180–360cp), phù hợp gợi ý vừa tự nhiên vừa an toàn. | Thanh **ELO PHONG CÁCH** 1100–1900 (bước 100) |
+
+> Chọn engine ở thẻ **CHỌN ENGINE PHÂN TÍCH** trên màn hình chính hoặc trong `⚙ Cài đặt`. Maia/Allie chạy **100% offline** trên cùng binary native Stockfish (không tải checkpoint PyTorch/Lc0 cỡ GB), vẫn tôn trọng sách khai cuộc Alien Gambit và premove chiến thuật.
 
 ---
 

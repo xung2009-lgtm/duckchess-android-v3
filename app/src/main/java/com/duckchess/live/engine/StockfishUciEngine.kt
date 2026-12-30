@@ -3,7 +3,9 @@ package com.duckchess.live.engine
 import android.content.Context
 import android.os.Build
 import com.duckchess.live.chess.ChessPosition
+import com.duckchess.live.config.SettingsStore
 import com.duckchess.live.model.AnalysisSnapshot
+import com.duckchess.live.model.EngineKind
 import com.duckchess.live.model.EngineInfoRepository
 import com.duckchess.live.model.EngineLine
 import com.duckchess.live.model.EvalScore
@@ -39,7 +41,9 @@ class StockfishUciEngine(private val context: Context) {
         val fen: String,
         val movetimeMs: Int,
         val multipv: Int,
-        val elo: Int?
+        val elo: Int?,
+        val engineKind: EngineKind = EngineKind.STOCKFISH,
+        val humanElo: Int = HumanLikeEngineRanker.DEFAULT_HUMAN_ELO
     )
 
     private val executor = ThreadPoolExecutor(
@@ -83,6 +87,8 @@ class StockfishUciEngine(private val context: Context) {
 
     init {
         EngineUpdateManager.addReloadListener(engineReloadListener)
+        val initial = SettingsStore.get(context).settings
+        EngineInfoRepository.setPersona(initial.engineKind, initial.humanElo)
         EngineInfoRepository.update(
             EngineUpdateManager.displayName(context),
             "Stockfish ${EngineUpdateManager.installedVersion(context)}"
@@ -153,6 +159,8 @@ class StockfishUciEngine(private val context: Context) {
         movetimeMs: Int,
         multipv: Int,
         elo: Int?,
+        engineKind: EngineKind = EngineKind.STOCKFISH,
+        humanElo: Int = HumanLikeEngineRanker.DEFAULT_HUMAN_ELO,
         onResult: (AnalysisSnapshot) -> Unit
     ) {
         val reqGen = generation.incrementAndGet()
@@ -160,7 +168,7 @@ class StockfishUciEngine(private val context: Context) {
         try {
             executor.execute {
                 if (reqGen != generation.get()) return@execute
-                val result = analyzeSync(pos, movetimeMs, multipv, elo, reqGen)
+                val result = analyzeSync(pos, movetimeMs, multipv, elo, reqGen, engineKind, humanElo)
                 if (reqGen == generation.get()) {
                     onResult(result)
                 }
@@ -174,16 +182,22 @@ class StockfishUciEngine(private val context: Context) {
         movetimeMs: Int,
         multipv: Int,
         elo: Int?,
-        reqGen: Long = generation.get()
+        reqGen: Long = generation.get(),
+        engineKind: EngineKind = EngineKind.STOCKFISH,
+        humanElo: Int = HumanLikeEngineRanker.DEFAULT_HUMAN_ELO
     ): AnalysisSnapshot {
-        val requestedPv = multipv.coerceIn(1, MAX_MULTIPV)
+        val requestedPv = multipv.coerceIn(1, MAX_PERSONA_SUGGESTIONS)
+        val resolvedHumanElo = HumanLikeEngineRanker.clampHumanElo(humanElo)
+        EngineInfoRepository.setPersona(engineKind, resolvedHumanElo)
         val clampedCacheMovetime = movetimeMs.coerceIn(50, 30_000)
-        val cacheKey = AnalysisCacheKey(pos.toFen(), clampedCacheMovetime, requestedPv, elo)
+        val cacheKey = AnalysisCacheKey(
+            pos.toFen(), clampedCacheMovetime, requestedPv, elo, engineKind, resolvedHumanElo
+        )
         getCachedAnalysis(cacheKey)?.let { return it }
 
         if (!nativeFailed && ensureStarted()) {
             try {
-                return runUciSearch(pos, movetimeMs, requestedPv, elo, reqGen, cacheKey)
+                return runUciSearch(pos, movetimeMs, requestedPv, elo, reqGen, cacheKey, engineKind, resolvedHumanElo)
             } catch (_: Exception) {
                 destroyProcess()
                 nativeFailed = true
@@ -200,7 +214,9 @@ class StockfishUciEngine(private val context: Context) {
                 consecutiveWasmTimeouts = 0
             }
             try {
-                val result = runWasmUciSearch(pos, movetimeMs, requestedPv, elo, reqGen, cacheKey)
+                val result = runWasmUciSearch(
+                    pos, movetimeMs, requestedPv, elo, reqGen, cacheKey, engineKind, resolvedHumanElo
+                )
                 consecutiveWasmTimeouts = 0
                 return result
             } catch (e: Exception) {
@@ -459,7 +475,9 @@ class StockfishUciEngine(private val context: Context) {
         multipv: Int,
         elo: Int?,
         reqGen: Long,
-        cacheKey: AnalysisCacheKey
+        cacheKey: AnalysisCacheKey,
+        engineKind: EngineKind,
+        humanElo: Int
     ): AnalysisSnapshot {
         val legalCount = pos.legalMoves().size
         if (legalCount == 0) {
@@ -510,10 +528,11 @@ class StockfishUciEngine(private val context: Context) {
             configuredElo = elo
         }
 
-        val searchPv = if (multipv >= 1 && legalCount >= 2) {
-            max(2, multipv).coerceIn(1, min(MAX_MULTIPV, legalCount))
+        val requestedEnginePv = if (engineKind == EngineKind.STOCKFISH) multipv else max(multipv, MAX_PERSONA_CANDIDATES)
+        val searchPv = if (requestedEnginePv >= 1 && legalCount >= 2) {
+            max(2, requestedEnginePv).coerceIn(1, min(MAX_MULTIPV, legalCount))
         } else {
-            multipv.coerceIn(1, min(MAX_MULTIPV, legalCount))
+            requestedEnginePv.coerceIn(1, min(MAX_MULTIPV, legalCount))
         }
         sendCommand("setoption name MultiPV value $searchPv")
         sendCommand("position fen ${pos.toFen()}")
@@ -561,11 +580,10 @@ class StockfishUciEngine(private val context: Context) {
                 throw IOException("Native Stockfish terminated before producing analysis")
             }
 
-            val snapshot = buildSnapshotFromPvMap(pos, pvMap, bestMove, multipv)
-            if (!sentStop && gotBestMove && reqGen == generation.get() && snapshot.bestMove != null) {
-                putCachedAnalysis(cacheKey, snapshot)
-            }
-            return snapshot
+            return finalizeSnapshot(
+                pos, pvMap, bestMove, gotBestMove, multipv,
+                engineKind, humanElo, reqGen, sentStop, cacheKey
+            )
         } finally {
             nativeSearchActive = false
         }
@@ -619,7 +637,9 @@ class StockfishUciEngine(private val context: Context) {
         multipv: Int,
         elo: Int?,
         reqGen: Long,
-        cacheKey: AnalysisCacheKey
+        cacheKey: AnalysisCacheKey,
+        engineKind: EngineKind,
+        humanElo: Int
     ): AnalysisSnapshot {
         val legalCount = pos.legalMoves().size
         if (legalCount == 0) {
@@ -668,10 +688,11 @@ class StockfishUciEngine(private val context: Context) {
             configuredWasmSkill = targetSkill
         }
 
-        val searchPv = if (multipv >= 1 && legalCount >= 2) {
-            max(2, multipv).coerceIn(1, min(MAX_MULTIPV, legalCount))
+        val requestedEnginePv = if (engineKind == EngineKind.STOCKFISH) multipv else max(multipv, MAX_PERSONA_CANDIDATES)
+        val searchPv = if (requestedEnginePv >= 1 && legalCount >= 2) {
+            max(2, requestedEnginePv).coerceIn(1, min(MAX_MULTIPV, legalCount))
         } else {
-            multipv.coerceIn(1, min(MAX_MULTIPV, legalCount))
+            requestedEnginePv.coerceIn(1, min(MAX_MULTIPV, legalCount))
         }
         wasmEngine.sendCommand("setoption name MultiPV value $searchPv")
         wasmEngine.sendCommand("position fen ${pos.toFen()}")
@@ -721,14 +742,55 @@ class StockfishUciEngine(private val context: Context) {
                 throw IOException("WASM Stockfish timed out")
             }
 
-            val snapshot = buildSnapshotFromPvMap(pos, pvMap, bestMove, multipv)
-            if (!sentStop && gotBestMove && reqGen == generation.get() && snapshot.bestMove != null) {
-                putCachedAnalysis(cacheKey, snapshot)
-            }
-            return snapshot
+            return finalizeSnapshot(
+                pos, pvMap, bestMove, gotBestMove, multipv,
+                engineKind, humanElo, reqGen, sentStop, cacheKey
+            )
         } finally {
             wasmSearchActive = false
         }
+    }
+
+    private fun finalizeSnapshot(
+        pos: ChessPosition,
+        pvMap: Map<Int, EngineLine>,
+        bestMove: String?,
+        gotBestMove: Boolean,
+        multipv: Int,
+        engineKind: EngineKind,
+        humanElo: Int,
+        reqGen: Long,
+        sentStop: Boolean,
+        cacheKey: AnalysisCacheKey
+    ): AnalysisSnapshot {
+        val persona = if (engineKind != EngineKind.STOCKFISH) {
+            HumanLikeEngineRanker.rank(
+                pos = pos,
+                stockfishLines = pvMap.entries.sortedBy { it.key }.map { it.value },
+                kind = engineKind,
+                humanElo = humanElo,
+                limit = multipv
+            )
+        } else {
+            null
+        }
+        val snapshot = if (persona != null) {
+            AnalysisSnapshot(
+                fen = pos.toFen(),
+                bestMove = persona.bestMove,
+                bestSan = persona.bestSan,
+                evaluation = persona.evaluation,
+                depth = persona.depth,
+                suggestions = persona.suggestions,
+                engineLabel = EngineInfoRepository.current.label
+            )
+        } else {
+            buildSnapshotFromPvMap(pos, pvMap, bestMove, multipv)
+        }
+        if (!sentStop && gotBestMove && reqGen == generation.get() && snapshot.bestMove != null) {
+            putCachedAnalysis(cacheKey, snapshot)
+        }
+        return snapshot
     }
 
     private fun buildSnapshotFromPvMap(
@@ -904,7 +966,9 @@ class StockfishUciEngine(private val context: Context) {
         private const val MAX_UCI_CMD_LEN = 256
         private const val MAX_UCI_LINE_LEN = 4096
         private const val MAX_DEPTH = 256
-        private const val MAX_MULTIPV = 6
+        private const val MAX_MULTIPV = 10
+        private const val MAX_PERSONA_CANDIDATES = 8
+        private const val MAX_PERSONA_SUGGESTIONS = 4
         private const val MAX_PV_MOVES = 12
         private const val MAX_CP_SCORE = 50_000
         private const val MAX_MATE_SCORE = 256

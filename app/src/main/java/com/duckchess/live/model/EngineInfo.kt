@@ -15,7 +15,10 @@ object EngineInfoRepository {
         val isNative: Boolean = false,
         val fallbackReason: String = "",
         val simdTag: String = "",
-        val nnueName: String = ""
+        val nnueName: String = "",
+        val engineKind: EngineKind = EngineKind.STOCKFISH,
+        val humanElo: Int = 1500,
+        val baseLabel: String = ""
     )
 
     @Volatile
@@ -31,21 +34,48 @@ object EngineInfoRepository {
         isNative: Boolean = false,
         fallbackReason: String = "",
         simdTag: String = "",
-        nnueName: String = ""
+        nnueName: String = "",
+        engineKind: EngineKind = current.engineKind,
+        humanElo: Int = current.humanElo
     ) {
+        val effectiveLabel = if (engineKind == EngineKind.STOCKFISH) {
+            label
+        } else {
+            engineKind.modelLabel(humanElo)
+        }
         val next = EngineInfo(
-            label = label,
+            label = effectiveLabel,
             rawName = rawName,
             isFallback = isFallback,
             isNative = isNative,
             fallbackReason = fallbackReason,
             simdTag = simdTag,
-            nnueName = nnueName
+            nnueName = nnueName,
+            engineKind = engineKind,
+            humanElo = humanElo,
+            baseLabel = if (engineKind == EngineKind.STOCKFISH) "" else label
         )
         current = next
         for (listener in listeners) {
             listener(next)
         }
+    }
+
+    /** Switches the displayed personality without restarting the underlying native engine. */
+    fun setPersona(engineKind: EngineKind, humanElo: Int) {
+        val cur = current
+        if (cur.engineKind == engineKind && cur.humanElo == humanElo) return
+        update(
+            label = cur.baseLabel.ifEmpty { cur.label },
+            rawName = cur.rawName,
+            isFallback = cur.isFallback,
+            isNative = cur.isNative,
+            fallbackReason = cur.fallbackReason,
+            simdTag = cur.simdTag,
+            nnueName = cur.nnueName,
+            engineKind = engineKind,
+            humanElo = humanElo
+        )
     }
 
     fun addListener(listener: (EngineInfo) -> Unit) {

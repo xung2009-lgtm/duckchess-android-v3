@@ -1928,7 +1928,14 @@ class LiveAnalyzerService : Service(), SettingsListener {
         val movetime = searchParams.movetimeMs
         val multipv = searchParams.multipv
 
-        stockfish.analyzeAsync(pos, movetime, multipv, cfg.elo) { rawSnap ->
+        stockfish.analyzeAsync(
+            pos = pos,
+            movetimeMs = movetime,
+            multipv = multipv,
+            elo = cfg.elo,
+            engineKind = cfg.engineKind,
+            humanElo = cfg.humanElo
+        ) { rawSnap ->
             if (myGen != engineReqGen.get() || modalOccludedActive || gameTracker.position.toFen() != expectedFen) {
                 return@analyzeAsync
             }
