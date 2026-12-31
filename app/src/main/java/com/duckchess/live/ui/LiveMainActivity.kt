@@ -176,8 +176,10 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
     }
 
     private fun updateHumanEloVisibility(kind: EngineKind, humanElo: Int) {
+        if (!::humanEloRow.isInitialized || !::humanEloLabel.isInitialized) return
         humanEloRow.visibility = if (kind == EngineKind.STOCKFISH) View.GONE else View.VISIBLE
         humanEloLabel.text = "ELO PHONG CÁCH ${kind.modelLabel(humanElo)} (1100–1900)"
+        if (!::eloHeaderLabel.isInitialized) return
         eloHeaderLabel.text = if (kind == EngineKind.STOCKFISH) {
             "MỨC ELO GIẢNG DẠY"
         } else {
@@ -403,7 +405,7 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     if (fromUser) {
-                        humanEloLabel.text = "ELO PHONG CÁCH ${EngineKind.values()[engineSpinner.selectedItemPosition].modelLabel(1100 + p * 100)} (1100–1900)"
+                        humanEloLabel.text = "ELO PHONG CÁCH ${settingsStore.settings.engineKind.modelLabel(1100 + p * 100)} (1100–1900)"
                     }
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
@@ -417,7 +419,6 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
         humanEloRow.addView(humanEloLabel)
         humanEloRow.addView(humanEloSeek)
         teachCard.addView(humanEloRow)
-        updateHumanEloVisibility(settingsStore.settings.engineKind, settingsStore.settings.humanElo)
 
         val eloHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         eloHeaderLabel = TextView(this).apply {
@@ -468,6 +469,7 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
             })
         }
         teachCard.addView(eloSeek)
+        updateHumanEloVisibility(cur.engineKind, cur.humanElo)
 
         teachCard.addView(makeLabel("KHAI CUỘC TRẮNG"))
         whiteSpinner = createOpeningSpinner(OpeningBook.WHITE_OPENINGS, cur.whiteOpeningKey) { key ->
