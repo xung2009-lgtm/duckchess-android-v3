@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import queue
 import shutil
 import subprocess
 import threading
@@ -55,6 +56,8 @@ class StockfishUciClient:
     def __init__(self, executable: Optional[str] = None, asset_dir: Optional[Path] = None):
         self.executable = executable or resolve_stockfish_path(asset_dir)
         self._proc: Optional[subprocess.Popen[str]] = None
+        self._lines: "queue.Queue[Optional[str]]" = queue.Queue()
+        self._reader: Optional[threading.Thread] = None
         self._lock = threading.RLock()
         self._cache: dict[tuple, AnalysisSnapshot] = {}
         self._cache_order: list[tuple] = []
@@ -90,6 +93,9 @@ class StockfishUciClient:
                     kwargs["startupinfo"] = si
                     kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
                 self._proc = subprocess.Popen([self.executable], **kwargs)
+                self._lines = queue.Queue()
+                self._reader = threading.Thread(target=self._drain_stdout, daemon=True)
+                self._reader.start()
                 self._send("uci")
                 deadline = time.monotonic() + 8.0
                 while time.monotonic() < deadline:
@@ -111,6 +117,18 @@ class StockfishUciClient:
                 self.close()
                 self.last_error = str(exc)
                 return False
+
+    def _drain_stdout(self) -> None:
+        proc = self._proc
+        if proc is None or proc.stdout is None:
+            return
+        try:
+            for line in proc.stdout:
+                self._lines.put(line.rstrip("\r\n")[:MAX_UCI_LINE])
+        except Exception:
+            pass
+        finally:
+            self._lines.put(None)
 
     def close(self) -> None:
         with self._lock:
@@ -141,19 +159,14 @@ class StockfishUciClient:
         proc.stdin.flush()
 
     def _read_line(self, deadline: float) -> Optional[str]:
-        proc = self._proc
-        if proc is None or proc.stdout is None:
-            return None
+        # Queue-backed read guarantees deadline enforcement even when the engine is silent.
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return None
-        # Simple poll-based read avoids hanging forever on a dead engine.
-        while time.monotonic() < deadline and proc.poll() is None:
-            line = proc.stdout.readline()
-            if line:
-                return line.rstrip("\r\n")[:MAX_UCI_LINE]
-            time.sleep(0.005)
-        return None
+        try:
+            return self._lines.get(timeout=remaining)
+        except queue.Empty:
+            return None
 
     def _ready(self, timeout_s: float = 4.0) -> bool:
         self._send("isready")
