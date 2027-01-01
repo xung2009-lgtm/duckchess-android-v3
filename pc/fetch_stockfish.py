@@ -42,9 +42,12 @@ def main() -> None:
         with open(tmp_zip, "wb") as f:
             f.write(payload)
         with zipfile.ZipFile(tmp_zip) as zf:
-            names = [n for n in zf.namelist() if n.lower().endswith("stockfish.exe")]
+            names = [
+                n for n in zf.namelist()
+                if n.lower().endswith(".exe") and "stockfish" in os.path.basename(n).lower()
+            ]
             if not names:
-                raise RuntimeError("stockfish.exe not found inside zip")
+                raise RuntimeError("Stockfish .exe not found inside zip")
             with zf.open(names[0]) as src, open(OUT, "wb") as dst:
                 dst.write(src.read())
         os.remove(tmp_zip)
