@@ -846,9 +846,10 @@ class UciEngine:
                             score_str = f" score mate {mate}"
                         else:
                             score_str = f" score cp {int(round(cp_side))}"
+                    reason_ascii = s.reason.encode("ascii", "replace").decode("ascii")
                     self.emit(
                         f"info depth {s.depth} multipv {s.rank}{score_str} "
-                        f"string {s.reason} pv " + " ".join(pv_tokens)
+                        f"string {reason_ascii} pv " + " ".join(pv_tokens)
                     )
                 bestmove = persona.suggestions[0].move
             else:
@@ -919,6 +920,9 @@ class UciEngine:
 
 
 def main() -> None:
+    # Windows consoles default to cp1252, which cannot encode Vietnamese reason strings.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     engine = UciEngine()
     try:
         for raw in sys.stdin:
