@@ -44,6 +44,8 @@ jobs:
           Copy-Item pc/stockfish.exe pc/assets/stockfish.exe -Force
 
       - name: Run unit tests
+        env:
+          PYTHONPATH: pc
         run: python -m pytest pc/tests -q
 
       - name: Headless pipeline smoke test
