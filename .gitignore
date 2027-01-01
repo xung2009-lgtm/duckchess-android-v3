@@ -31,6 +31,12 @@ keystore.properties
 app/src/main/jniLibs/**/*.so
 app/src/main/assets/nnue/*.nnue
 
+# Python / Windows UCI build artifacts
+__pycache__/
+*.pyc
+pc/stockfish.exe
+dist/
+
 # OS files
 .DS_Store
 Thumbs.db
