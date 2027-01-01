@@ -271,7 +271,7 @@ class StockfishUciClient:
                     self._send("setoption name UCI_LimitStrength value true")
                     self._send(f"setoption name UCI_Elo value {max(1320, min(3190, elo))}")
                 engine_pv = requested_pv if kind == EngineKind.STOCKFISH else max(requested_pv, MAX_PERSONA_CANDIDATES)
-                engine_pv = min(MAX_MULTIPV, engine_pv, len(board.legal_moves))
+                engine_pv = min(MAX_MULTIPV, engine_pv, sum(1 for _ in board.legal_moves))
                 self._send(f"setoption name MultiPV value {max(1, engine_pv)}")
                 self._send(f"position fen {board.fen()}")
                 self._send(f"go movetime {clamped_time}")
