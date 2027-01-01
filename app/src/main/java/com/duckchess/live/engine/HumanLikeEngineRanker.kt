@@ -74,7 +74,9 @@ object HumanLikeEngineRanker {
         humanElo: Int,
         limit: Int = 3
     ): PersonaResult? {
-        if (kind == EngineKind.STOCKFISH || stockfishLines.isEmpty()) return null
+        if (stockfishLines.isEmpty()) return null
+        if (kind == EngineKind.HUMAN_GM) return rankHumanGm(pos, stockfishLines, limit)
+        if (kind == EngineKind.STOCKFISH) return null
         val elo = clampHumanElo(humanElo)
         val skill = (elo - MIN_HUMAN_ELO).toDouble() / (MAX_HUMAN_ELO - MIN_HUMAN_ELO)
         val candidates = stockfishLines
@@ -260,24 +262,158 @@ object HumanLikeEngineRanker {
         }
 
         // Detect obviously hanging moved pieces (1-ply human blunder awareness).
-        if (movedValue >= 3.0) {
-            val after = pos.applyMove(move)
-            val defended = after.isAttackedBy(move.to, moverIsWhite)
-            val losingCapture = after.legalMoves().any { reply ->
-                if (reply.to != move.to || !after.isCapture(reply)) return@any false
-                val attacker = after.pieceAt(reply.from)
-                val attackerValue = PIECE_VALUES[attacker.lowercaseChar()] ?: 9.0
-                !defended || attackerValue < movedValue - 0.5
-            }
-            if (losingCapture && capturedValue < movedValue - 0.5) {
-                bonus -= 0.85 + 0.90 * skill
-            }
+        if (hangsPieceForNothing(pos, move, moverIsWhite, capturedValue)) {
+            bonus -= 0.85 + 0.90 * skill
         }
 
         // Deterministic tie-break jitter (same position + same Elo always predicts the same move).
         val jitter = (stableHash(positionKey + "|" + line.move + "|" + elo) % 1000) / 1000.0 - 0.5
         bonus += jitter * (0.32 * (1.0 - skill) + 0.06)
         return bonus
+    }
+
+    private fun capturedValueOf(pos: ChessPosition, move: ChessPosition.Move): Double {
+        val captured = pos.pieceAt(move.to)
+        return when {
+            captured != '.' && captured != ' ' -> PIECE_VALUES[captured.lowercaseChar()] ?: 0.0
+            pos.isCapture(move) -> 1.0
+            else -> 0.0
+        }
+    }
+
+    private fun hangsPieceForNothing(
+        pos: ChessPosition,
+        move: ChessPosition.Move,
+        moverIsWhite: Boolean,
+        capturedValue: Double
+    ): Boolean {
+        val movedValue = PIECE_VALUES[pos.pieceAt(move.from).lowercaseChar()] ?: 0.0
+        if (movedValue < 3.0 || capturedValue >= movedValue - 0.5) return false
+        val after = pos.applyMove(move)
+        val defended = after.isAttackedBy(move.to, moverIsWhite)
+        return after.legalMoves().any { reply ->
+            if (reply.to != move.to || !after.isCapture(reply)) return@any false
+            val attackerValue = PIECE_VALUES[after.pieceAt(reply.from).lowercaseChar()] ?: 9.0
+            !defended || attackerValue < movedValue - 0.5
+        }
+    }
+
+    /**
+     * GM Human: hard-veto the "computer-looking" moves a strong human would almost never play,
+     * then pick the objectively strongest move among the natural candidates (~within 1 pawn of
+     * Stockfish #1). This is how strong human GMs actually play: principled, natural, yet winning.
+     */
+    private fun rankHumanGm(
+        pos: ChessPosition,
+        stockfishLines: List<EngineLine>,
+        limit: Int
+    ): PersonaResult? {
+        val candidates = stockfishLines
+            .filter { it.move.isNotEmpty() && pos.parseUciMove(it.move) != null }
+            .distinctBy { it.move }
+        if (candidates.isEmpty()) return null
+
+        val relativeScores = candidates.map { relativeCp(pos, it.evaluation) }
+        val bestCp = relativeScores.maxOrNull() ?: 0.0
+        val bestIdx = relativeScores.indices.maxByOrNull { relativeScores[it] } ?: 0
+        val positionKey = pos.toFen()
+
+        data class GmCandidate(
+            val line: EngineLine,
+            val relativeCp: Double,
+            val gapCp: Double,
+            val natural: Boolean,
+            val style: Double
+        )
+
+        val scored = candidates.mapIndexed { idx, line ->
+            val gap = max(0.0, bestCp - relativeScores[idx])
+            GmCandidate(
+                line = line,
+                relativeCp = relativeScores[idx],
+                gapCp = gap,
+                natural = !isUnnaturalForGm(pos, line),
+                style = humanStyleBonus(pos, line, skill = 1.0, elo = 1900, positionKey = positionKey)
+            )
+        }
+
+        // Strict: only human-natural moves within ~1 pawn of Stockfish's best move.
+        val strict = scored.filter { it.natural && it.gapCp <= 95.0 }
+        val pool = when {
+            strict.isNotEmpty() -> strict
+            else -> {
+                val safe = scored.filter { it.gapCp <= 220.0 }
+                if (safe.isNotEmpty()) safe else scored
+            }
+        }
+        val ordered = pool.sortedWith(
+            compareByDescending<GmCandidate> { it.relativeCp + 12.0 * it.style.coerceIn(-1.0, 1.0) }
+                .thenBy { it.line.rank }
+        )
+        val chosen = ordered.take(limit.coerceIn(1, MAX_PERSONA_SUGGESTIONS))
+        val suggestions = chosen.mapIndexed { index, item ->
+            val lossCp = item.gapCp.roundToInt().coerceAtLeast(0)
+            MoveSuggestion(
+                move = item.line.move,
+                san = item.line.san,
+                category = if (index == 0) MoveCategory.BEST else MoveCategory.GOOD,
+                evaluation = item.line.evaluation,
+                depth = 2,
+                lossCp = lossCp,
+                reason = "GM Human · nước người tự nhiên · ${if (lossCp <= 15) "ngang máy" else "-${lossCp}cp"}"
+            )
+        }
+        return PersonaResult(
+            suggestions = suggestions,
+            bestMove = suggestions.firstOrNull()?.move,
+            bestSan = suggestions.firstOrNull()?.san,
+            evaluation = candidates[bestIdx].evaluation,
+            depth = 2,
+            label = EngineKind.HUMAN_GM.modelLabel(1900),
+            topProbability = 1.0
+        )
+    }
+
+    private fun isUnnaturalForGm(pos: ChessPosition, line: EngineLine): Boolean {
+        val move = pos.parseUciMove(line.move) ?: return true
+        if (pos.isInCheck()) return false // Forced check evasions are always human.
+        val piece = pos.pieceAt(move.from)
+        val kind = piece.lowercaseChar()
+        val moverIsWhite = pos.whiteToMove
+        val fromRank = move.from shr 3
+        val toRank = move.to shr 3
+        val fromFile = move.from and 7
+        val toFile = move.to and 7
+        val homeRank = if (moverIsWhite) 0 else 7
+        val homePawnRank = if (moverIsWhite) 1 else 6
+        val moveNo = pos.fullmoveNumber
+        val capturedValue = capturedValueOf(pos, move)
+        val givesCheck = pos.givesCheck(move)
+
+        // Underpromotions (except rare forced cases) are engine-only curiosities.
+        if (move.promotion != '\u0000' && move.promotion.lowercaseChar() != 'q') return true
+
+        // A strong human does not throw the queen out early, do rook lifts, or walk the king.
+        if (kind == 'q' && moveNo <= 8 && capturedValue == 0.0 && !givesCheck) return true
+        if (kind == 'r' && moveNo <= 16 && fromRank == homeRank && capturedValue == 0.0 && !givesCheck) return true
+        if (kind == 'k' && abs(toFile - fromFile) != 2 && moveNo <= 25 && capturedValue == 0.0 && !givesCheck) return true
+
+        // Flank pawn double-pushes in the opening (a4/h4/g4/b4, a3/h3/g3/b3) look computer-generated.
+        if (kind == 'p' && fromRank == homePawnRank && abs(toRank - fromRank) == 2 &&
+            fromFile in setOf(0, 1, 6, 7) && moveNo <= 10 && capturedValue == 0.0
+        ) {
+            return true
+        }
+
+        // Retreating a freshly developed knight/bishop to its back rank in the opening is unnatural.
+        if ((kind == 'n' || kind == 'b') && toRank == homeRank && moveNo <= 12 &&
+            capturedValue == 0.0 && !givesCheck
+        ) {
+            return true
+        }
+
+        // Never recommend a move that simply hangs a minor/major piece for free.
+        return hangsPieceForNothing(pos, move, moverIsWhite, capturedValue)
     }
 
     private fun stableHash(text: String): Long {

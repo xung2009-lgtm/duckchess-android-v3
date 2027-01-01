@@ -105,6 +105,36 @@ class HumanLikeEngineRankerTest {
     }
 
     @Test
+    fun humanGmVetoesComputerLookingMovesAndPicksStrongestNaturalMove() {
+        // Stockfish #1 is a weird flank pawn push h4 (+70cp), #2/#3 are natural GM moves.
+        val lines = listOf(
+            line(1, "h2h4", "h4", cp = 70),
+            line(2, "g1f3", "Nf3", cp = 55),
+            line(3, "e2e4", "e4", cp = 40),
+            line(4, "d2d4", "d4", cp = 35)
+        )
+        val gm = HumanLikeEngineRanker.rank(startPos, lines, EngineKind.HUMAN_GM, 1500, limit = 3)!!
+        assertEquals("GM Human", gm.label)
+        assertEquals("g1f3", gm.bestMove)
+        assertTrue("GM Human must veto unnatural h4", gm.suggestions.none { it.move == "h2h4" })
+        assertEquals(2, gm.depth)
+        assertEquals(EvalScore(EvalType.CP, 70), gm.evaluation)
+        assertTrue(gm.suggestions.first().reason!!.contains("nước người tự nhiên"))
+    }
+
+    @Test
+    fun humanGmUsesWinningMoveWhenAllNaturalCandidatesLoseTooMuch() {
+        val lines = listOf(
+            line(1, "e2e4", "e4", cp = 240),
+            line(2, "h2h4", "h4", cp = -400),
+            line(3, "a2a3", "a3", cp = -500)
+        )
+        val gm = HumanLikeEngineRanker.rank(startPos, lines, EngineKind.HUMAN_GM, 1500, limit = 2)!!
+        assertEquals("e2e4", gm.bestMove)
+        assertTrue(gm.suggestions.isNotEmpty())
+    }
+
+    @Test
     fun personaSwitchingPreservesUnderlyingEngineInfo() {
         EngineInfoRepository.update("Native SF19 · DOTPROD", "Stockfish dev", isNative = true)
         EngineInfoRepository.setPersona(EngineKind.MAIA, 1600)

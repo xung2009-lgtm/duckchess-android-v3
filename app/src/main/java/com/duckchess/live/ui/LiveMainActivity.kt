@@ -177,7 +177,7 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
 
     private fun updateHumanEloVisibility(kind: EngineKind, humanElo: Int) {
         if (!::humanEloRow.isInitialized || !::humanEloLabel.isInitialized) return
-        humanEloRow.visibility = if (kind == EngineKind.STOCKFISH) View.GONE else View.VISIBLE
+        humanEloRow.visibility = if (kind.usesHumanElo()) View.VISIBLE else View.GONE
         humanEloLabel.text = "ELO PHONG CÁCH ${kind.modelLabel(humanElo)} (1100–1900)"
         if (!::eloHeaderLabel.isInitialized) return
         eloHeaderLabel.text = if (kind == EngineKind.STOCKFISH) {
@@ -392,7 +392,7 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
 
         humanEloRow = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            visibility = if (settingsStore.settings.engineKind == EngineKind.STOCKFISH) View.GONE else View.VISIBLE
+            visibility = if (settingsStore.settings.engineKind.usesHumanElo()) View.VISIBLE else View.GONE
         }
         humanEloLabel = TextView(this).apply {
             setTextColor(Color.parseColor("#8FA17D"))
@@ -599,11 +599,11 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
         box.addView(dialogHumanEloSpinner)
         dialogEngineSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                dialogHumanEloSpinner.visibility = if (engineKinds[pos] == EngineKind.STOCKFISH) View.GONE else View.VISIBLE
+                dialogHumanEloSpinner.visibility = if (engineKinds[pos].usesHumanElo()) View.VISIBLE else View.GONE
             }
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
-        dialogHumanEloSpinner.visibility = if (cfg.engineKind == EngineKind.STOCKFISH) View.GONE else View.VISIBLE
+        dialogHumanEloSpinner.visibility = if (cfg.engineKind.usesHumanElo()) View.VISIBLE else View.GONE
 
         val timeOptions = listOf(
             "0.2 giây (Siêu nhanh)" to 200,

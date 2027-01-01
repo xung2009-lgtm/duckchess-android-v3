@@ -11,7 +11,10 @@ import java.util.concurrent.CopyOnWriteArrayList
 enum class EngineKind(val id: String, val title: String, val description: String) {
     STOCKFISH("stockfish", "Stockfish 19 NNUE", "Phân tích mạnh nhất, chính xác tuyệt đối"),
     MAIA("maia", "Maia · Human-like", "Dự đoán nước đi tự nhiên của người chơi 1100–1900 Elo"),
-    ALLIE("allie", "Allie · Human-aligned", "Phong cách người + kiểm tra chiến thuật ngắn");
+    ALLIE("allie", "Allie · Human-aligned", "Phong cách người + kiểm tra chiến thuật ngắn"),
+    HUMAN_GM("human_gm", "GM Human · Người siêu hay", "Chỉ nước tự nhiên 100%, chọn nước thắng mạnh nhất");
+
+    fun usesHumanElo(): Boolean = this == MAIA || this == ALLIE
 
     fun modelLabel(humanElo: Int): String {
         val band = ((humanElo - 1100) / 100).coerceIn(0, 8) * 100 + 1100
@@ -19,6 +22,7 @@ enum class EngineKind(val id: String, val title: String, val description: String
             STOCKFISH -> "Stockfish"
             MAIA -> "Maia-$band"
             ALLIE -> "Allie-$band"
+            HUMAN_GM -> "GM Human"
         }
     }
 

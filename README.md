@@ -2,7 +2,7 @@
 
 <img src="app/src/main/res/drawable-nodpi/duckchess_logo.png" alt="duckchess logo" width="96" />
 
-# duckchess — Android Live Analyzer (`v3.0.3` · Stockfish + Maia + Allie)
+# duckchess — Android Live Analyzer (`v3.0.4` · Stockfish + Maia + Allie + GM Human)
 
 **Trợ lý phân tích cờ vua thời gian thực sử dụng Native C++ Stockfish mới nhất theo kiến trúc DroidFish trên Android 7.0 – 16+**
 
@@ -18,15 +18,16 @@
 
 ---
 
-## Điểm mới ở phiên bản `v3.0.3` (3 Engine lựa chọn: Stockfish · Maia · Allie)
+## Điểm mới ở phiên bản `v3.0.4` (4 Engine lựa chọn: Stockfish · Maia · Allie · GM Human)
 
 | Engine | Hành vi | Cấu hình |
 | :--- | :--- | :--- |
+| **GM Human · Người siêu hay** ⭐ | **Chỉ nước tự nhiên 100% + sức mạnh thắng**: loại cứng các nước "máy móc" (đẩy tốt cánh h4/g4/a4/b4 sớm, Hậu ra sớm, Xe lên hàng 7, Vua đi lang thang, phong cấp dưới, treo quân), rồi trong số nước *người thật sự sẽ đi* chọn nước **mạnh nhất** (trong vòng ~1 tốt của Stockfish #1). Đúng phong cách Đại kiệm tướng: tự nhiên mà vẫn thắng. | Không cần chỉnh Elo |
 | **Stockfish 19 NNUE** | Tìm nước mạnh nhất tuyệt đối (giữ nguyên v3.0–v3.0.2). | Elo 1320..3190 / Tối đa |
 | **Maia (`Maia-1100` … `Maia-1900`)** | Chính sách *người chơi*: xếp hạng các ứng viên MultiPV theo sở thích tự nhiên (phát triển quân, nhập thành, ăn quân đơn giản, chiếu) với nhiệt độ phụ thuộc Elo — càng thấp càng dễ chọn nước sai lầm như con người. Đánh giá vẫn lấy từ Stockfish NNUE. | Thanh **ELO PHONG CÁCH** 1100–1900 (bước 100) |
 | **Allie (`Allie-1100` … `Allie-1900`)** | *Human-aligned + một chút tìm kiếm*: kết hợp xu hướng người với `-gap/130` từ MultiPV và **lọc sai lầm** (loại ứng viên thua quá ~180–360cp), phù hợp gợi ý vừa tự nhiên vừa an toàn. | Thanh **ELO PHONG CÁCH** 1100–1900 (bước 100) |
 
-> Chọn engine ở thẻ **CHỌN ENGINE PHÂN TÍCH** trên màn hình chính hoặc trong `⚙ Cài đặt`. Maia/Allie chạy **100% offline** trên cùng binary native Stockfish (không tải checkpoint PyTorch/Lc0 cỡ GB), vẫn tôn trọng sách khai cuộc Alien Gambit và premove chiến thuật.
+> Chọn engine ở thẻ **CHỌN ENGINE PHÂN TÍCH** trên màn hình chính hoặc trong `⚙ Cài đặt`. GM Human / Maia / Allie chạy **100% offline** trên cùng binary native Stockfish (không tải checkpoint PyTorch/Lc0 cỡ GB), vẫn tôn trọng sách khai cuộc Alien Gambit và premove chiến thuật.
 
 ---
 
