@@ -846,10 +846,15 @@ class UciEngine:
                             score_str = f" score mate {mate}"
                         else:
                             score_str = f" score cp {int(round(cp_side))}"
-                    reason_ascii = s.reason.encode("ascii", "replace").decode("ascii")
+                    ascii_reason = {
+                        "human_gm": "GM Human natural move",
+                        "maia": "Maia human policy",
+                        "allie": "Allie human-aligned hybrid",
+                        "stockfish": "Stockfish NNUE",
+                    }.get(kind, "persona")
                     self.emit(
                         f"info depth {s.depth} multipv {s.rank}{score_str} "
-                        f"string {reason_ascii} pv " + " ".join(pv_tokens)
+                        f"string {ascii_reason} pv " + " ".join(pv_tokens)
                     )
                 bestmove = persona.suggestions[0].move
             else:
