@@ -35,6 +35,7 @@ app/src/main/assets/nnue/*.nnue
 __pycache__/
 *.pyc
 pc/stockfish.exe
+pc/assets/
 dist/
 
 # OS files
