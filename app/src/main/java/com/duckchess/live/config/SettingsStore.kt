@@ -39,10 +39,12 @@ class SettingsStore private constructor(context: Context) {
         val rawStoredUrl = prefs.getString(KEY_IN_APP_URL, DEFAULT_IN_APP_URL)
         val safeUrl = UrlSecurityValidator.sanitizeUserChessUrl(rawStoredUrl)?.persistedSafeUrl
             ?: DEFAULT_IN_APP_URL
+        val kind = EngineKind.fromId(prefs.getString(KEY_ENGINE_KIND, EngineKind.STOCKFISH.id))
+        val storedHumanElo = prefs.getInt(KEY_HUMAN_ELO, 1500)
         return LiveSettings(
             elo = if (rawElo >= 3200) null else rawElo.coerceIn(EloScale.MIN_ELO, EloScale.MAX_LIMITED_ELO),
-            engineKind = EngineKind.fromId(prefs.getString(KEY_ENGINE_KIND, EngineKind.STOCKFISH.id)),
-            humanElo = ((prefs.getInt(KEY_HUMAN_ELO, 1500) - 1100) / 100).coerceIn(0, 8) * 100 + 1100,
+            engineKind = kind,
+            humanElo = kind.clampHumanElo(storedHumanElo),
             movetimeMs = prefs.getInt(KEY_MOVETIME_MS, 400).coerceIn(100, 30_000),
             moveCount = prefs.getInt(KEY_MOVE_COUNT, 3).coerceIn(1, 4),
             whiteOpeningKey = prefs.getString(KEY_WHITE_OPENING, "") ?: "",
@@ -63,7 +65,7 @@ class SettingsStore private constructor(context: Context) {
         prefs.edit()
             .putInt(KEY_ELO, next.elo ?: 3200)
             .putString(KEY_ENGINE_KIND, next.engineKind.id)
-            .putInt(KEY_HUMAN_ELO, next.humanElo.coerceIn(1100, 1900))
+            .putInt(KEY_HUMAN_ELO, next.engineKind.clampHumanElo(next.humanElo))
             .putInt(KEY_MOVETIME_MS, next.movetimeMs)
             .putInt(KEY_MOVE_COUNT, next.moveCount)
             .putString(KEY_WHITE_OPENING, next.whiteOpeningKey)

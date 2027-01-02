@@ -2,7 +2,7 @@
 
 <img src="app/src/main/res/drawable-nodpi/duckchess_logo.png" alt="duckchess logo" width="96" />
 
-# duckchess — Android Live Analyzer (`v3.0.4` · Stockfish + Maia + Allie + GM Human)
+# duckchess — Android Live Analyzer (`v3.0.5` · Stockfish + Maia + Allie + Allie 2.0 + GM Human)
 
 **Trợ lý phân tích cờ vua thời gian thực sử dụng Native C++ Stockfish mới nhất theo kiến trúc DroidFish trên Android 7.0 – 16+**
 
@@ -15,6 +15,16 @@
 
 > [!NOTE]
 > **Phạm vi sử dụng:** Học tập, phân tích thế cờ, luyện khai cuộc và rèn tư duy chiến thuật. Không sử dụng để gian lận trong các ván đấu trực tuyến có xếp hạng.
+
+---
+
+## Điểm mới ở phiên bản `v3.0.5` (Allie 2.0 · Strong Human)
+
+| Engine | Hành vi | Cấu hình |
+| :--- | :--- | :--- |
+| **Allie 2.0 · Strong Human** ⭐ | Phiên bản on-device của ý tưởng **Allie 2.2S** (*human policy + search*): loại cứng nước "máy móc" giống GM Human, sau đó **chỉ chọn trong cửa sổ thắng chặt** (50cp ở 2000 Elo → ~26cp ở 2800 Elo) và ưu tiên nước tự nhiên nhất. Nước đi trông như đại kiên tướng nhưng vẫn giữ ưu thế thắng. Không phải checkpoint 11 GB của Allie 2.0 gốc (không thể chạy trên Android), mà là mô hình chính sách tương đương chạy offline trên NNUE. | Thanh **ELO PHONG CÁCH** 2000–2800 (mặc định 2500) |
+
+> *Bản gốc `yimingzhang/allie-2.0` nặng ~11 GB (MoE 5,6B tham số, cần Python/PyTorch + ~10 GB RAM), nên không thể đóng gói hay chạy trên điện thoại.*
 
 ---
 

@@ -164,7 +164,8 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
         val kindIdx = EngineKind.values().indexOf(cur.engineKind).coerceAtLeast(0)
         if (engineSpinner.selectedItemPosition != kindIdx) engineSpinner.setSelection(kindIdx, false)
         updateHumanEloVisibility(cur.engineKind, cur.humanElo)
-        val humanProg = ((cur.humanElo - 1100) / 100).coerceIn(0, 8)
+        val humanProg = ((cur.humanElo - 1100) / 100)
+            .coerceIn((cur.engineKind.minHumanElo() - 1100) / 100, (cur.engineKind.maxHumanElo() - 1100) / 100)
         if (humanEloSeek.progress != humanProg) humanEloSeek.progress = humanProg
 
         val wIdx = OpeningBook.WHITE_OPENINGS.indexOfFirst { it.key == cur.whiteOpeningKey }.coerceAtLeast(0)
@@ -178,7 +179,18 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
     private fun updateHumanEloVisibility(kind: EngineKind, humanElo: Int) {
         if (!::humanEloRow.isInitialized || !::humanEloLabel.isInitialized) return
         humanEloRow.visibility = if (kind.usesHumanElo()) View.VISIBLE else View.GONE
-        humanEloLabel.text = "ELO PHONG CÁCH ${kind.modelLabel(humanElo)} (1100–1900)"
+        humanEloLabel.text = if (kind.usesHumanElo()) {
+            "ELO PHONG CÁCH ${kind.modelLabel(humanElo)} (${kind.minHumanElo()}–${kind.maxHumanElo()})"
+        } else {
+            humanEloLabel.text.toString()
+        }
+        if (::humanEloSeek.isInitialized) {
+            val maxProg = (kind.maxHumanElo() - 1100) / 100
+            val minProg = (kind.minHumanElo() - 1100) / 100
+            if (humanEloSeek.max != maxProg) humanEloSeek.max = maxProg
+            val clampedProg = ((humanElo - 1100) / 100).coerceIn(minProg, maxProg)
+            if (humanEloSeek.progress != clampedProg) humanEloSeek.progress = clampedProg
+        }
         if (!::eloHeaderLabel.isInitialized) return
         eloHeaderLabel.text = if (kind == EngineKind.STOCKFISH) {
             "MỨC ELO GIẢNG DẠY"
@@ -382,8 +394,14 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
                 override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
                     if (isSyncingControls) return
                     val nextKind = EngineKind.values()[pos]
-                    settingsStore.update { it.copy(engineKind = nextKind) }
-                    updateHumanEloVisibility(nextKind, settingsStore.settings.humanElo)
+                    val currentHumanElo = settingsStore.settings.humanElo
+                    val nextHumanElo = if (nextKind.usesHumanElo() && currentHumanElo !in nextKind.minHumanElo()..nextKind.maxHumanElo()) {
+                        nextKind.defaultHumanElo()
+                    } else {
+                        nextKind.clampHumanElo(currentHumanElo)
+                    }
+                    settingsStore.update { it.copy(engineKind = nextKind, humanElo = nextHumanElo) }
+                    updateHumanEloVisibility(nextKind, nextHumanElo)
                 }
                 override fun onNothingSelected(p: AdapterView<*>?) {}
             }
@@ -400,12 +418,15 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
             setTypeface(null, Typeface.BOLD)
         }
         humanEloSeek = SeekBar(this).apply {
-            max = 8
-            progress = ((settingsStore.settings.humanElo - 1100) / 100).coerceIn(0, 8)
+            val startKind = settingsStore.settings.engineKind
+            max = (startKind.maxHumanElo() - 1100) / 100
+            progress = ((settingsStore.settings.humanElo - 1100) / 100)
+                .coerceIn((startKind.minHumanElo() - 1100) / 100, max)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     if (fromUser) {
-                        humanEloLabel.text = "ELO PHONG CÁCH ${settingsStore.settings.engineKind.modelLabel(1100 + p * 100)} (1100–1900)"
+                        val curKind = settingsStore.settings.engineKind
+                        humanEloLabel.text = "ELO PHONG CÁCH ${curKind.modelLabel(1100 + p * 100)} (${curKind.minHumanElo()}–${curKind.maxHumanElo()})"
                     }
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
@@ -586,20 +607,26 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
         }
         box.addView(dialogEngineSpinner)
 
-        val humanEloOptions = (1100..1900 step 100).toList()
-        box.addView(makeLabel("ELO PHONG CÁCH MAIA / ALLIE"))
+        val humanEloOptions = (1100..2800 step 100).toList()
+        box.addView(makeLabel("ELO PHONG CÁCH MAIA / ALLIE / ALLIE 2.0"))
         val dialogHumanEloSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(
                 this@LiveMainActivity,
                 android.R.layout.simple_spinner_dropdown_item,
                 humanEloOptions.map { "$it Elo" }
             )
-            setSelection(humanEloOptions.indexOf(cfg.humanElo).coerceAtLeast(4))
+            setSelection(humanEloOptions.indexOf(cfg.engineKind.clampHumanElo(cfg.humanElo)).coerceAtLeast(4))
         }
         box.addView(dialogHumanEloSpinner)
         dialogEngineSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                dialogHumanEloSpinner.visibility = if (engineKinds[pos].usesHumanElo()) View.VISIBLE else View.GONE
+                val k = engineKinds[pos]
+                dialogHumanEloSpinner.visibility = if (k.usesHumanElo()) View.VISIBLE else View.GONE
+                if (k.usesHumanElo()) {
+                    val desired = cfg.humanElo.takeIf { it in k.minHumanElo()..k.maxHumanElo() }
+                        ?: k.defaultHumanElo()
+                    dialogHumanEloSpinner.setSelection(humanEloOptions.indexOf(k.clampHumanElo(desired)))
+                }
             }
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
@@ -859,9 +886,11 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
             .setView(dialogScroll)
             .setPositiveButton("Lưu") { _, _ ->
                 settingsStore.update {
+                    val chosenKind = engineKinds[dialogEngineSpinner.selectedItemPosition.coerceIn(0, engineKinds.lastIndex)]
+                    val chosenElo = humanEloOptions[dialogHumanEloSpinner.selectedItemPosition.coerceIn(0, humanEloOptions.lastIndex)]
                     it.copy(
-                        engineKind = engineKinds[dialogEngineSpinner.selectedItemPosition.coerceIn(0, engineKinds.lastIndex)],
-                        humanElo = humanEloOptions[dialogHumanEloSpinner.selectedItemPosition.coerceIn(0, humanEloOptions.lastIndex)],
+                        engineKind = chosenKind,
+                        humanElo = chosenKind.clampHumanElo(chosenElo),
                         movetimeMs = timeOptions[timeSpinner.selectedItemPosition].second,
                         moveCount = countOptions[countSpinner.selectedItemPosition].second,
                         showOverlayArrows = arrowsCb.isChecked,

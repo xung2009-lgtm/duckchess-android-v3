@@ -135,6 +135,31 @@ class HumanLikeEngineRankerTest {
     }
 
     @Test
+    fun allieGmVetoesUnnaturalMovesInsideTightWinningWindow() {
+        val lines = listOf(
+            line(1, "h2h4", "h4", cp = 70),   // unnatural flank pawn push
+            line(2, "g1f3", "Nf3", cp = 55),  // natural GM development, inside window
+            line(3, "e2e4", "e4", cp = 42),   // natural, inside window
+            line(4, "a2a3", "a3", cp = -160)  // natural but loses too much → outside window
+        )
+        val gm2500 = HumanLikeEngineRanker.rank(
+            startPos, lines, EngineKind.ALLIE_GM, humanElo = 2500, limit = 3
+        )!!
+        assertEquals("Allie2.0-GM2500", gm2500.label)
+        assertEquals(3, gm2500.depth)
+        assertEquals("g1f3", gm2500.bestMove)
+        assertTrue(gm2500.suggestions.none { it.move == "h2h4" })
+        assertTrue(gm2500.suggestions.none { it.move == "a2a3" })
+        assertEquals(EvalScore(EvalType.CP, 70), gm2500.evaluation)
+        assertTrue(gm2500.suggestions.first().reason!!.contains("cửa sổ"))
+
+        val clamped = HumanLikeEngineRanker.clampHumanElo(1500, EngineKind.ALLIE_GM)
+        assertEquals(2000, clamped)
+        assertEquals("Allie2.0-GM2800", EngineKind.ALLIE_GM.modelLabel(4000))
+        assertEquals(1300, HumanLikeEngineRanker.clampHumanElo(1300, EngineKind.MAIA))
+    }
+
+    @Test
     fun personaSwitchingPreservesUnderlyingEngineInfo() {
         EngineInfoRepository.update("Native SF19 · DOTPROD", "Stockfish dev", isNative = true)
         EngineInfoRepository.setPersona(EngineKind.MAIA, 1600)

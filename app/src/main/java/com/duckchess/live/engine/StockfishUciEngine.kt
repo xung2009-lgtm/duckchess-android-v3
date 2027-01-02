@@ -187,7 +187,7 @@ class StockfishUciEngine(private val context: Context) {
         humanElo: Int = HumanLikeEngineRanker.DEFAULT_HUMAN_ELO
     ): AnalysisSnapshot {
         val requestedPv = multipv.coerceIn(1, MAX_PERSONA_SUGGESTIONS)
-        val resolvedHumanElo = HumanLikeEngineRanker.clampHumanElo(humanElo)
+        val resolvedHumanElo = HumanLikeEngineRanker.clampHumanElo(humanElo, engineKind)
         EngineInfoRepository.setPersona(engineKind, resolvedHumanElo)
         val clampedCacheMovetime = movetimeMs.coerceIn(50, 30_000)
         val cacheKey = AnalysisCacheKey(

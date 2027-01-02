@@ -7,22 +7,37 @@ import java.util.concurrent.CopyOnWriteArrayList
  * - STOCKFISH: full-strength NNUE search (unchanged v3.0 behaviour)
  * - MAIA:      human-like policy ranking (predicts what a player of [humanElo] would play)
  * - ALLIE:     human-aligned policy + shallow tactical search guard (hybrid)
+ * - HUMAN_GM:  vetoes unnatural engine moves, picks strongest natural winning move
+ * - ALLIE_GM:  Allie 2.0-style "Strong Human": natural GM move inside a tight 20–50cp
+ *              winning window (human policy + search, inspired by Allie 2.2S)
  */
 enum class EngineKind(val id: String, val title: String, val description: String) {
     STOCKFISH("stockfish", "Stockfish 19 NNUE", "Phân tích mạnh nhất, chính xác tuyệt đối"),
     MAIA("maia", "Maia · Human-like", "Dự đoán nước đi tự nhiên của người chơi 1100–1900 Elo"),
     ALLIE("allie", "Allie · Human-aligned", "Phong cách người + kiểm tra chiến thuật ngắn"),
-    HUMAN_GM("human_gm", "GM Human · Người siêu hay", "Chỉ nước tự nhiên 100%, chọn nước thắng mạnh nhất");
+    HUMAN_GM("human_gm", "GM Human · Người siêu hay", "Chỉ nước tự nhiên 100%, chọn nước thắng mạnh nhất"),
+    ALLIE_GM("allie_gm", "Allie 2.0 · Strong Human", "Nước tự nhiên kiểu GM 2000–2800, cửa sổ thắng chặt");
 
-    fun usesHumanElo(): Boolean = this == MAIA || this == ALLIE
+    fun usesHumanElo(): Boolean = this == MAIA || this == ALLIE || this == ALLIE_GM
+
+    fun minHumanElo(): Int = if (this == ALLIE_GM) 2000 else 1100
+
+    fun maxHumanElo(): Int = if (this == ALLIE_GM) 2800 else 1900
+
+    fun defaultHumanElo(): Int = if (this == ALLIE_GM) 2500 else 1500
+
+    fun clampHumanElo(elo: Int): Int {
+        val step = ((elo - 1100) / 100).coerceIn((minHumanElo() - 1100) / 100, (maxHumanElo() - 1100) / 100)
+        return 1100 + step * 100
+    }
 
     fun modelLabel(humanElo: Int): String {
-        val band = ((humanElo - 1100) / 100).coerceIn(0, 8) * 100 + 1100
         return when (this) {
             STOCKFISH -> "Stockfish"
-            MAIA -> "Maia-$band"
-            ALLIE -> "Allie-$band"
+            MAIA -> "Maia-${clampHumanElo(humanElo)}"
+            ALLIE -> "Allie-${clampHumanElo(humanElo)}"
             HUMAN_GM -> "GM Human"
+            ALLIE_GM -> "Allie2.0-GM${clampHumanElo(humanElo)}"
         }
     }
 

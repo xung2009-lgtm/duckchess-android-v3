@@ -30,7 +30,8 @@ import kotlin.math.roundToInt
  */
 object HumanLikeEngineRanker {
     const val MIN_HUMAN_ELO = 1100
-    const val MAX_HUMAN_ELO = 1900
+    const val CLASSIC_MAX_HUMAN_ELO = 1900 // Maia / Allie classic human rating band
+    const val MAX_HUMAN_ELO = 2800         // Allie 2.0 Strong Human (GM) band
     const val HUMAN_ELO_STEP = 100
     const val DEFAULT_HUMAN_ELO = 1500
     const val MAX_PERSONA_SUGGESTIONS = 4
@@ -62,10 +63,9 @@ object HumanLikeEngineRanker {
         'k' to 0.0
     )
 
-    fun clampHumanElo(elo: Int): Int {
-        val stepped = ((elo - MIN_HUMAN_ELO) / HUMAN_ELO_STEP).coerceIn(0, 8) * HUMAN_ELO_STEP + MIN_HUMAN_ELO
-        return stepped.coerceIn(MIN_HUMAN_ELO, MAX_HUMAN_ELO)
-    }
+    fun clampHumanElo(elo: Int): Int = EngineKind.MAIA.clampHumanElo(elo)
+
+    fun clampHumanElo(elo: Int, kind: EngineKind): Int = kind.clampHumanElo(elo)
 
     fun rank(
         pos: ChessPosition,
@@ -76,9 +76,10 @@ object HumanLikeEngineRanker {
     ): PersonaResult? {
         if (stockfishLines.isEmpty()) return null
         if (kind == EngineKind.HUMAN_GM) return rankHumanGm(pos, stockfishLines, limit)
+        if (kind == EngineKind.ALLIE_GM) return rankAllieGm(pos, stockfishLines, humanElo, limit)
         if (kind == EngineKind.STOCKFISH) return null
         val elo = clampHumanElo(humanElo)
-        val skill = (elo - MIN_HUMAN_ELO).toDouble() / (MAX_HUMAN_ELO - MIN_HUMAN_ELO)
+        val skill = (elo - MIN_HUMAN_ELO).toDouble() / (CLASSIC_MAX_HUMAN_ELO - MIN_HUMAN_ELO)
         val candidates = stockfishLines
             .filter { it.move.isNotEmpty() && pos.parseUciMove(it.move) != null }
             .distinctBy { it.move }
@@ -370,6 +371,89 @@ object HumanLikeEngineRanker {
             evaluation = candidates[bestIdx].evaluation,
             depth = 2,
             label = EngineKind.HUMAN_GM.modelLabel(1900),
+            topProbability = 1.0
+        )
+    }
+
+    /**
+     * Allie 2.0 · Strong Human: human-aligned policy + "a bit of search" (Allie 2.2S idea).
+     * A strong GM almost never plays computer-only moves, yet cannot afford a real loss of
+     * objective advantage. So we hard-veto unnatural moves and keep only candidates inside a
+     * tight winning window (50cp at 2000 Elo down to ~26cp at 2800 Elo), then prefer the most
+     * natural move among them.
+     */
+    private fun rankAllieGm(
+        pos: ChessPosition,
+        stockfishLines: List<EngineLine>,
+        humanElo: Int,
+        limit: Int
+    ): PersonaResult? {
+        val candidates = stockfishLines
+            .filter { it.move.isNotEmpty() && pos.parseUciMove(it.move) != null }
+            .distinctBy { it.move }
+        if (candidates.isEmpty()) return null
+
+        val relativeScores = candidates.map { relativeCp(pos, it.evaluation) }
+        val bestCp = relativeScores.maxOrNull() ?: 0.0
+        val bestIdx = relativeScores.indices.maxByOrNull { relativeScores[it] } ?: 0
+        val elo = EngineKind.ALLIE_GM.clampHumanElo(humanElo)
+        val windowCp = (50.0 - (elo - 2000) * 0.03).coerceIn(20.0, 50.0)
+        val positionKey = pos.toFen()
+
+        data class AllieGmCandidate(
+            val line: EngineLine,
+            val relativeCp: Double,
+            val gapCp: Double,
+            val natural: Boolean,
+            val style: Double
+        )
+
+        val scored = candidates.mapIndexed { idx, line ->
+            AllieGmCandidate(
+                line = line,
+                relativeCp = relativeScores[idx],
+                gapCp = max(0.0, bestCp - relativeScores[idx]),
+                natural = !isUnnaturalForGm(pos, line),
+                style = humanStyleBonus(pos, line, skill = 1.0, elo = 1900, positionKey = positionKey)
+            )
+        }
+
+        val strict = scored.filter { it.natural && it.gapCp <= windowCp }
+        val pool = when {
+            strict.isNotEmpty() -> strict
+            else -> {
+                val naturalSafe = scored.filter { it.natural && it.gapCp <= 120.0 }
+                if (naturalSafe.isNotEmpty()) naturalSafe else listOf(scored[bestIdx])
+            }
+        }
+        val ordered = pool.sortedWith(
+            compareByDescending<AllieGmCandidate> { it.relativeCp + 18.0 * it.style.coerceIn(-1.0, 1.0) }
+                .thenByDescending { it.relativeCp }
+                .thenBy { it.line.rank }
+        )
+        val chosen = ordered.take(limit.coerceIn(1, MAX_PERSONA_SUGGESTIONS))
+        val modelName = EngineKind.ALLIE_GM.modelLabel(elo)
+        val windowLabel = windowCp.roundToInt()
+        val suggestions = chosen.mapIndexed { index, item ->
+            val lossCp = item.gapCp.roundToInt().coerceAtLeast(0)
+            MoveSuggestion(
+                move = item.line.move,
+                san = item.line.san,
+                category = if (index == 0) MoveCategory.BEST else MoveCategory.GOOD,
+                evaluation = item.line.evaluation,
+                depth = 3,
+                lossCp = lossCp,
+                reason = "$modelName · tự nhiên kiểu GM · " +
+                    "${if (lossCp == 0) "ngang máy" else "-${lossCp}cp"} (cửa sổ ${windowLabel}cp)"
+            )
+        }
+        return PersonaResult(
+            suggestions = suggestions,
+            bestMove = suggestions.firstOrNull()?.move,
+            bestSan = suggestions.firstOrNull()?.san,
+            evaluation = candidates[bestIdx].evaluation,
+            depth = 3,
+            label = modelName,
             topProbability = 1.0
         )
     }
