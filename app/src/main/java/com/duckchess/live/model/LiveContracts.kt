@@ -188,6 +188,8 @@ data class LiveSettings(
     val elo: Int? = null, // null = Max strength, else 1320..3190 (Stockfish strength)
     val engineKind: EngineKind = EngineKind.STOCKFISH,
     val humanElo: Int = 1500, // 1100..1900 step 100 (Maia / Allie human style)
+    val humanRhythmEnabled: Boolean = true, // human-like think time by position + remaining clock
+    val clockRemainingMs: Int = 180_000, // approximate remaining clock (Bullet/Blitz/Rapid/Classical)
     val movetimeMs: Int = 400,
     val moveCount: Int = 3,
     val whiteOpeningKey: String = "",
@@ -202,6 +204,8 @@ data class LiveSettings(
         return elo != previous.elo ||
             engineKind != previous.engineKind ||
             humanElo != previous.humanElo ||
+            humanRhythmEnabled != previous.humanRhythmEnabled ||
+            clockRemainingMs != previous.clockRemainingMs ||
             movetimeMs != previous.movetimeMs ||
             moveCount != previous.moveCount ||
             whiteOpeningKey != previous.whiteOpeningKey ||

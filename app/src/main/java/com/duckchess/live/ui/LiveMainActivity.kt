@@ -77,6 +77,9 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
     private lateinit var humanEloRow: LinearLayout
     private lateinit var humanEloLabel: TextView
     private lateinit var humanEloSeek: SeekBar
+    private lateinit var rhythmRow: LinearLayout
+    private lateinit var rhythmCb: CheckBox
+    private lateinit var clockSpinner: Spinner
     private lateinit var engineInfoLabel: TextView
     private lateinit var whiteSpinner: Spinner
     private lateinit var blackSpinner: Spinner
@@ -167,6 +170,9 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
         val humanProg = ((cur.humanElo - 1100) / 100)
             .coerceIn((cur.engineKind.minHumanElo() - 1100) / 100, (cur.engineKind.maxHumanElo() - 1100) / 100)
         if (humanEloSeek.progress != humanProg) humanEloSeek.progress = humanProg
+        if (rhythmCb.isChecked != cur.humanRhythmEnabled) rhythmCb.isChecked = cur.humanRhythmEnabled
+        val clockIdx = CLOCK_OPTIONS.indexOfFirst { it.second == cur.clockRemainingMs }.coerceAtLeast(1)
+        if (clockSpinner.selectedItemPosition != clockIdx) clockSpinner.setSelection(clockIdx, false)
 
         val wIdx = OpeningBook.WHITE_OPENINGS.indexOfFirst { it.key == cur.whiteOpeningKey }.coerceAtLeast(0)
         if (whiteSpinner.selectedItemPosition != wIdx) whiteSpinner.setSelection(wIdx, false)
@@ -190,6 +196,13 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
             if (humanEloSeek.max != maxProg) humanEloSeek.max = maxProg
             val clampedProg = ((humanElo - 1100) / 100).coerceIn(minProg, maxProg)
             if (humanEloSeek.progress != clampedProg) humanEloSeek.progress = clampedProg
+        }
+        if (::rhythmRow.isInitialized) {
+            rhythmRow.visibility = if (kind.usesHumanElo() || kind == EngineKind.HUMAN_GM) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
         }
         if (!::eloHeaderLabel.isInitialized) return
         eloHeaderLabel.text = if (kind == EngineKind.STOCKFISH) {
@@ -441,6 +454,43 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
         humanEloRow.addView(humanEloSeek)
         teachCard.addView(humanEloRow)
 
+        rhythmRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (settingsStore.settings.engineKind.usesHumanElo() ||
+                settingsStore.settings.engineKind == EngineKind.HUMAN_GM
+            ) View.VISIBLE else View.GONE
+        }
+        rhythmCb = CheckBox(this).apply {
+            text = "Nhịp nghĩ kiểu người (theo thế & thời gian còn)"
+            isChecked = settingsStore.settings.humanRhythmEnabled
+            setTextColor(Color.parseColor("#E8EBE2"))
+            textSize = 12f
+            setOnCheckedChangeListener { _, checked ->
+                if (!isSyncingControls) settingsStore.update { it.copy(humanRhythmEnabled = checked) }
+            }
+        }
+        clockSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@LiveMainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                CLOCK_OPTIONS.map { it.first }
+            )
+            setSelection(
+                CLOCK_OPTIONS.indexOfFirst { it.second == settingsStore.settings.clockRemainingMs }.coerceAtLeast(1),
+                false
+            )
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                    if (isSyncingControls) return
+                    settingsStore.update { it.copy(clockRemainingMs = CLOCK_OPTIONS[pos].second) }
+                }
+                override fun onNothingSelected(p: AdapterView<*>?) {}
+            }
+        }
+        rhythmRow.addView(rhythmCb)
+        rhythmRow.addView(clockSpinner)
+        teachCard.addView(rhythmRow)
+
         val eloHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         eloHeaderLabel = TextView(this).apply {
             setTextColor(Color.parseColor("#8FA17D"))
@@ -618,10 +668,38 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
             setSelection(humanEloOptions.indexOf(cfg.engineKind.clampHumanElo(cfg.humanElo)).coerceAtLeast(4))
         }
         box.addView(dialogHumanEloSpinner)
+        dialogHumanEloSpinner.visibility = if (cfg.engineKind.usesHumanElo()) View.VISIBLE else View.GONE
+
+        val dialogRhythmCb = CheckBox(this).apply {
+            text = "Nhịp nghĩ kiểu người (theo thế & thời gian còn)"
+            isChecked = cfg.humanRhythmEnabled
+            setTextColor(Color.parseColor("#E8EBE2"))
+            textSize = 12f
+            visibility = if (cfg.engineKind.usesHumanElo() || cfg.engineKind == EngineKind.HUMAN_GM) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+        }
+        box.addView(dialogRhythmCb)
+        val dialogClockSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@LiveMainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                CLOCK_OPTIONS.map { it.first }
+            )
+            setSelection(CLOCK_OPTIONS.indexOfFirst { it.second == cfg.clockRemainingMs }.coerceAtLeast(1))
+            visibility = dialogRhythmCb.visibility
+        }
+        box.addView(dialogClockSpinner)
+        // Re-apply visibility whenever the selected engine changes in the settings dialog.
         dialogEngineSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
                 val k = engineKinds[pos]
+                val showHuman = k.usesHumanElo() || k == EngineKind.HUMAN_GM
                 dialogHumanEloSpinner.visibility = if (k.usesHumanElo()) View.VISIBLE else View.GONE
+                dialogRhythmCb.visibility = if (showHuman) View.VISIBLE else View.GONE
+                dialogClockSpinner.visibility = if (showHuman) View.VISIBLE else View.GONE
                 if (k.usesHumanElo()) {
                     val desired = cfg.humanElo.takeIf { it in k.minHumanElo()..k.maxHumanElo() }
                         ?: k.defaultHumanElo()
@@ -630,7 +708,6 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
             }
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
-        dialogHumanEloSpinner.visibility = if (cfg.engineKind.usesHumanElo()) View.VISIBLE else View.GONE
 
         val timeOptions = listOf(
             "0.2 giây (Siêu nhanh)" to 200,
@@ -891,6 +968,8 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
                     it.copy(
                         engineKind = chosenKind,
                         humanElo = chosenKind.clampHumanElo(chosenElo),
+                        humanRhythmEnabled = dialogRhythmCb.isChecked,
+                        clockRemainingMs = CLOCK_OPTIONS[dialogClockSpinner.selectedItemPosition.coerceIn(0, CLOCK_OPTIONS.lastIndex)].second,
                         movetimeMs = timeOptions[timeSpinner.selectedItemPosition].second,
                         moveCount = countOptions[countSpinner.selectedItemPosition].second,
                         showOverlayArrows = arrowsCb.isChecked,
@@ -1178,6 +1257,12 @@ class LiveMainActivity : AppCompatActivity(), LiveStateListener {
     )
 
     companion object {
+        private val CLOCK_OPTIONS = listOf(
+            "Bullet · ~1 phút còn lại" to 60_000,
+            "Blitz · ~3 phút còn lại" to 180_000,
+            "Rapid · ~10 phút còn lại" to 600_000,
+            "Classical · ~30 phút còn lại" to 1_800_000
+        )
         private const val REQ_MEDIA_PROJECTION = 4101
         private const val MAX_UPDATE_JSON_BYTES = 256 * 1024
         private const val GITHUB_LATEST_RELEASE_API =

@@ -45,6 +45,8 @@ class SettingsStore private constructor(context: Context) {
             elo = if (rawElo >= 3200) null else rawElo.coerceIn(EloScale.MIN_ELO, EloScale.MAX_LIMITED_ELO),
             engineKind = kind,
             humanElo = kind.clampHumanElo(storedHumanElo),
+            humanRhythmEnabled = prefs.getBoolean(KEY_HUMAN_RHYTHM, true),
+            clockRemainingMs = prefs.getInt(KEY_CLOCK_REMAINING_MS, 180_000).coerceIn(30_000, 1_800_000),
             movetimeMs = prefs.getInt(KEY_MOVETIME_MS, 400).coerceIn(100, 30_000),
             moveCount = prefs.getInt(KEY_MOVE_COUNT, 3).coerceIn(1, 4),
             whiteOpeningKey = prefs.getString(KEY_WHITE_OPENING, "") ?: "",
@@ -66,6 +68,8 @@ class SettingsStore private constructor(context: Context) {
             .putInt(KEY_ELO, next.elo ?: 3200)
             .putString(KEY_ENGINE_KIND, next.engineKind.id)
             .putInt(KEY_HUMAN_ELO, next.engineKind.clampHumanElo(next.humanElo))
+            .putBoolean(KEY_HUMAN_RHYTHM, next.humanRhythmEnabled)
+            .putInt(KEY_CLOCK_REMAINING_MS, next.clockRemainingMs.coerceIn(30_000, 1_800_000))
             .putInt(KEY_MOVETIME_MS, next.movetimeMs)
             .putInt(KEY_MOVE_COUNT, next.moveCount)
             .putString(KEY_WHITE_OPENING, next.whiteOpeningKey)
@@ -95,6 +99,8 @@ class SettingsStore private constructor(context: Context) {
         private const val KEY_ELO_3170_MIGRATED = "analysis_elo_3170_migrated"
         private const val KEY_ENGINE_KIND = "analysis_engine_kind"
         private const val KEY_HUMAN_ELO = "analysis_human_elo"
+        private const val KEY_HUMAN_RHYTHM = "analysis_human_rhythm"
+        private const val KEY_CLOCK_REMAINING_MS = "analysis_clock_remaining_ms"
         private const val KEY_MOVETIME_MS = "analysis_movetime_ms"
         private const val KEY_MOVE_COUNT = "display_move_count"
         private const val KEY_WHITE_OPENING = "opening_white"

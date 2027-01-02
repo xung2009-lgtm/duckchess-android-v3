@@ -2,7 +2,7 @@
 
 <img src="app/src/main/res/drawable-nodpi/duckchess_logo.png" alt="duckchess logo" width="96" />
 
-# duckchess — Android Live Analyzer (`v3.0.5` · Stockfish + Maia + Allie + Allie 2.0 + GM Human)
+# duckchess — Android Live Analyzer (`v3.0.6` · Stockfish + Maia + Allie + Allie 2.0 + GM Human + Nhịp nghĩ người)
 
 **Trợ lý phân tích cờ vua thời gian thực sử dụng Native C++ Stockfish mới nhất theo kiến trúc DroidFish trên Android 7.0 – 16+**
 
@@ -15,6 +15,17 @@
 
 > [!NOTE]
 > **Phạm vi sử dụng:** Học tập, phân tích thế cờ, luyện khai cuộc và rèn tư duy chiến thuật. Không sử dụng để gian lận trong các ván đấu trực tuyến có xếp hạng.
+
+---
+
+## Điểm mới ở phiên bản `v3.0.6` (Nhịp nghĩ kiểu người)
+
+| Tính năng | Chi tiết |
+| :--- | :--- |
+| **Nhịp nghĩ theo thế cờ** | Các engine người (Maia / Allie / Allie 2.0 / GM Human) không trả lời tức thì cố định: nước bắt buộc & sách khai cuộc ~0,2–0,4s, thế tĩnh ~0,5–1s, thế trung cuộc có ăn/chiếu/treo quân ~1,5–3s. HUD hiển thị `Đang nghĩ… <phase> · ~Xs` trước khi mũi tên hiện. |
+| **Nhịp nghĩ theo thời gian còn lại** | Chọn mức đồng hồ gần đúng (**Bullet ~1 phút / Blitz ~3 phút / Rapid ~10 phút / Classical ~30 phút**); thời gian nghĩ luôn nằm **dưới ~10% đồng hồ** (áp lực giờ càng chặt), có jitter xác định ±12% để không máy móc. Có thể tắt bằng checkbox. |
+
+> Chạy 100% offline; Stockfish vẫn là nền tảng tính toán, chỉ thay nhịp hiển thị & ngân sách tìm kiếm.
 
 ---
 

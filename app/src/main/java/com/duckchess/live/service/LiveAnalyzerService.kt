@@ -44,12 +44,14 @@ import com.duckchess.live.chess.OpeningBook
 import com.duckchess.live.config.SettingsListener
 import com.duckchess.live.config.SettingsStore
 import com.duckchess.live.engine.EngineUpdateManager
+import com.duckchess.live.engine.HumanRhythm
 import com.duckchess.live.engine.MoveQualityClassifier
 import com.duckchess.live.engine.NativeEngineManager
 import com.duckchess.live.engine.StockfishUciEngine
 import com.duckchess.live.model.AnalysisSnapshot
 import com.duckchess.live.model.EvalScore
 import com.duckchess.live.model.EvalType
+import com.duckchess.live.model.EngineKind
 import com.duckchess.live.model.LiveSettings
 import com.duckchess.live.model.LiveStateRepository
 import com.duckchess.live.model.MoveCategory
@@ -1927,10 +1929,34 @@ class LiveAnalyzerService : Service(), SettingsListener {
         )
         val movetime = searchParams.movetimeMs
         val multipv = searchParams.multipv
+        val isHumanPersona = cfg.engineKind.usesHumanElo() || cfg.engineKind == EngineKind.HUMAN_GM
+        val rhythm = if (cfg.humanRhythmEnabled && isHumanPersona && isPlayerTurn) {
+            HumanRhythm.plan(
+                pos = pos,
+                cfg = HumanRhythm.Config(
+                    enabled = true,
+                    clockRemainingMs = cfg.clockRemainingMs,
+                    maxUserMovetimeMs = movetime,
+                    personalityElo = if (cfg.engineKind.usesHumanElo()) cfg.humanElo else 2500
+                )
+            )
+        } else {
+            null
+        }
+        if (rhythm != null) {
+            mainHandler.post {
+                if (myGen == engineReqGen.get() && gameTracker.position.toFen() == expectedFen) {
+                    LiveStateRepository.update {
+                        it.copy(statusMessage = "Đang nghĩ… ${rhythm.reason}")
+                    }
+                    floatingHudView?.render(LiveStateRepository.current)
+                }
+            }
+        }
 
         stockfish.analyzeAsync(
             pos = pos,
-            movetimeMs = movetime,
+            movetimeMs = rhythm?.searchMs ?: movetime,
             multipv = multipv,
             elo = cfg.elo,
             engineKind = cfg.engineKind,
@@ -1976,51 +2002,65 @@ class LiveAnalyzerService : Service(), SettingsListener {
                 )
             }
 
-            currentSuggestions = finalSnap.suggestions
-            currentArrowMask = GeometricArrowMask.buildMask(
-                DuckVisionEngine.BOARD_SIZE,
-                vision.orientation,
-                finalSnap.suggestions,
-                cfg.showOverlayArrows
-            )
-
-            mainHandler.post {
+            val reveal: () -> Unit = {
                 if (myGen != engineReqGen.get() || modalOccludedActive || gameTracker.position.toFen() != expectedFen) {
-                    return@post
+                    return@reveal
                 }
-                boardOverlayView?.updateDisplay(
-                    suggestions = finalSnap.suggestions,
-                    evaluation = finalSnap.evaluation,
-                    orientation = vision.orientation,
-                    showArrows = cfg.showOverlayArrows,
-                    showEvalBar = cfg.showOverlayEvalBar,
-                    arrowOpacityPercent = cfg.arrowOpacityPercent
+                currentSuggestions = finalSnap.suggestions
+                currentArrowMask = GeometricArrowMask.buildMask(
+                    DuckVisionEngine.BOARD_SIZE,
+                    vision.orientation,
+                    finalSnap.suggestions,
+                    cfg.showOverlayArrows
                 )
-                if (finalSnap.suggestions.isNotEmpty() && cfg.showOverlayArrows) {
-                    overlayBaselineRefreshAtMs = System.currentTimeMillis() + 115L
-                }
-                LiveStateRepository.update {
-                    val topSuggestion = finalSnap.suggestions.firstOrNull()
-                    val topReason = topSuggestion?.reason.orEmpty()
-                    val promoVi = topSuggestion?.promotionVietnameseLabel()
-                    val baseMoveTxt = finalSnap.bestSan ?: finalSnap.bestMove ?: "-"
-                    val moveTxt = if (promoVi != null) "$baseMoveTxt ($promoVi)" else baseMoveTxt
-                    it.copy(
-                        analysis = finalSnap,
-                        statusMessage = if (isPlayerTurn) {
-                            when {
-                                topReason.contains("Alien Gambit") -> "$topReason: $moveTxt"
-                                topReason == "Trong sách khai cuộc" -> "Sách khai cuộc: $moveTxt"
-                                else -> "Gợi ý: $moveTxt"
-                            }
-                        } else if (finalSnap.isPremove) {
-                            topReason.ifEmpty { "Premove sẵn sàng" }
-                        } else {
-                            "Lượt đối thủ · Đang theo dõi"
-                        }
+
+                mainHandler.post {
+                    if (myGen != engineReqGen.get() || modalOccludedActive || gameTracker.position.toFen() != expectedFen) {
+                        return@post
+                    }
+                    boardOverlayView?.updateDisplay(
+                        suggestions = finalSnap.suggestions,
+                        evaluation = finalSnap.evaluation,
+                        orientation = vision.orientation,
+                        showArrows = cfg.showOverlayArrows,
+                        showEvalBar = cfg.showOverlayEvalBar,
+                        arrowOpacityPercent = cfg.arrowOpacityPercent
                     )
+                    if (finalSnap.suggestions.isNotEmpty() && cfg.showOverlayArrows) {
+                        overlayBaselineRefreshAtMs = System.currentTimeMillis() + 115L
+                    }
+                    LiveStateRepository.update {
+                        val topSuggestion = finalSnap.suggestions.firstOrNull()
+                        val topReason = topSuggestion?.reason.orEmpty()
+                        val promoVi = topSuggestion?.promotionVietnameseLabel()
+                        val baseMoveTxt = finalSnap.bestSan ?: finalSnap.bestMove ?: "-"
+                        val moveTxt = if (promoVi != null) "$baseMoveTxt ($promoVi)" else baseMoveTxt
+                        it.copy(
+                            analysis = finalSnap,
+                            statusMessage = if (isPlayerTurn) {
+                                when {
+                                    topReason.contains("Alien Gambit") -> "$topReason: $moveTxt"
+                                    topReason == "Trong sách khai cuộc" -> "Sách khai cuộc: $moveTxt"
+                                    else -> "Gợi ý: $moveTxt"
+                                }
+                            } else if (finalSnap.isPremove) {
+                                topReason.ifEmpty { "Premove sẵn sàng" }
+                            } else {
+                                "Lượt đối thủ · Đang theo dõi"
+                            }
+                        )
+                    }
+                    floatingHudView?.render(LiveStateRepository.current)
                 }
-                floatingHudView?.render(LiveStateRepository.current)
+            }
+            if (rhythm != null && rhythm.extraDelayMs > 0L) {
+                mainHandler.postDelayed({
+                    if (myGen == engineReqGen.get() && gameTracker.position.toFen() == expectedFen) {
+                        reveal()
+                    }
+                }, rhythm.extraDelayMs)
+            } else {
+                reveal()
             }
         }
     }
